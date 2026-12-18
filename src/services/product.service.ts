@@ -1,14 +1,16 @@
+import type { GetAllProductsParams } from "../models/product.model.js";
 import { ObjectId } from "mongodb";
 
 import {
   createProductModel,
   getFeaturedProductsModel,
   getProductBySlugModel,
+  getAllProductsModel,
 } from "../models/product.model.js";
 
 import type { Product } from "../types/product.js";
 
-// Create Product Service
+// Create Product
 export const createProductService = async (data: Product) => {
   // Check duplicate slug
   const existingProduct = await getProductBySlugModel(data.slug);
@@ -17,16 +19,18 @@ export const createProductService = async (data: Product) => {
     throw new Error("Product slug already exists");
   }
 
-  // Validate category
+  // Validate category and store IDs
   const categoryId = data.categoryId;
-
-  // Validate store
   const storeId = data.storeId;
 
-  if (!(categoryId instanceof ObjectId) || !(storeId instanceof ObjectId)) {
+  if (
+    !(categoryId instanceof ObjectId) ||
+    !(storeId instanceof ObjectId)
+  ) {
     throw new Error("Invalid category or store ID");
   }
 
+  // Prepare product data
   const product = {
     ...data,
     createdAt: new Date(),
@@ -36,7 +40,24 @@ export const createProductService = async (data: Product) => {
   return await createProductModel(product);
 };
 
-// Get Featured Products Service
+// Get Featured Products
 export const getFeaturedProductsService = async () => {
   return await getFeaturedProductsModel();
+};
+
+// Get All Products with Server-side Pagination
+export const getAllProductsService = async (
+  params: GetAllProductsParams
+) => {
+  const result = await getAllProductsModel(params);
+
+  return {
+    products: result.products,
+    pagination: {
+      total: result.total,
+      page: params.page,
+      limit: params.limit,
+      totalPages: Math.ceil(result.total / params.limit),
+    },
+  };
 };
