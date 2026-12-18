@@ -61,3 +61,14 @@ export const getAllProductsService = async (
     },
   };
 };
+
+// Get Product Details By Slug
+export const getProductBySlugService = async (slug: string) => {
+  const product = await getProductBySlugModel(slug);
+
+  if (!product) {
+    throw new Error("Product not found");
+  }
+
+  return product;
+};

@@ -6,6 +6,7 @@ import {
   createProductService,
   getFeaturedProductsService,
   getAllProductsService,
+  getProductBySlugService,
 } from "../services/product.service.js";
 
 import type { Product } from "../types/product.js";
@@ -219,6 +220,48 @@ export const getAllProducts = async (
     return res.status(500).json({
       success: false,
       message: "Failed to fetch products",
+    });
+  }
+};
+
+// Get Product Details By Slug
+export const getProductBySlug = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const { slug } = req.params;
+
+    if (!slug || typeof slug !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Product slug is required",
+      });
+    }
+
+    const product = await getProductBySlugService(slug);
+
+    return res.status(200).json({
+      success: true,
+      message: "Product details fetched successfully",
+      data: product,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    if (message === "Product not found") {
+      return res.status(404).json({
+        success: false,
+        message,
+      });
+    }
+
+    console.error("Get Product Details Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch product details",
     });
   }
 };

@@ -269,9 +269,72 @@ export const getAllProductsModel = async (
   };
 };
 
-// Get Product By Slug
+
+// Get Product Details By Slug
 export const getProductBySlugModel = async (slug: string) => {
   const db = getDB();
 
-  return await db.collection(COLLECTION).findOne({ slug });
+  const products = await db
+    .collection(COLLECTION)
+    .aggregate([
+      {
+        $match: {
+          slug,
+          isActive: true,
+        },
+      },
+      {
+        $lookup: {
+          from: "stores",
+          localField: "storeId",
+          foreignField: "_id",
+          as: "store",
+        },
+      },
+      {
+        $lookup: {
+          from: "categories",
+          localField: "categoryId",
+          foreignField: "_id",
+          as: "category",
+        },
+      },
+      {
+        $unwind: {
+          path: "$store",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $unwind: {
+          path: "$category",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          name: 1,
+          slug: 1,
+          description: 1,
+          image: 1,
+          price: 1,
+          discountPrice: 1,
+          unit: 1,
+          stock: 1,
+          isFeatured: 1,
+          createdAt: 1,
+
+          storeName: "$store.name",
+          categoryName: "$category.name",
+
+          availability: {
+            $gt: ["$stock", 0],
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  return products[0] ?? null;
 };
