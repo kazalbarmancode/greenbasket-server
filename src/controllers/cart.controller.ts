@@ -6,6 +6,7 @@ import {
   addToCartService,
   removeFromCartService,
   getCartCountService,
+  updateCartItemQuantityService,
 } from "../services/cart.service.js";
 
 // Get My Cart
@@ -109,6 +110,58 @@ export const getMyCartCount: RequestHandler = async (_req, res) => {
         error instanceof Error
           ? error.message
           : "Failed to fetch cart count",
+    });
+  }
+};
+
+export const updateCartItemQuantity: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const customerId = res.locals.user.id;
+    const productId = req.params.productId;
+
+    if (typeof productId !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+      return;
+    }
+
+    const { quantity } = req.body;
+
+    if (
+      typeof quantity !== "number" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Quantity must be a positive integer",
+      });
+      return;
+    }
+
+    const cart = await updateCartItemQuantityService(
+      customerId,
+      productId,
+      quantity
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Cart quantity updated successfully",
+      data: cart,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to update cart quantity",
     });
   }
 };

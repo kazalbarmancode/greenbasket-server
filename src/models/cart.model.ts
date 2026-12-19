@@ -135,3 +135,42 @@ export const countCartItemsModel = async (
     ) ?? 0
   );
 };
+
+// Update Product Quantity In Cart
+export const updateCartItemQuantityModel = async (
+  customerId: ObjectId,
+  productId: ObjectId,
+  quantity: number
+) => {
+  const db = getDB();
+
+  return db.collection<Cart>(COLLECTION).updateOne(
+    {
+      customerId,
+      "items.productId": productId,
+    },
+    {
+      $set: {
+        "items.$.quantity": quantity,
+        updatedAt: new Date(),
+      },
+    }
+  );
+};
+
+// Clear Customer Cart After Successful Checkout
+export const clearCustomerCartModel = async (
+  customerId: ObjectId
+) => {
+  const db = getDB();
+
+  return db.collection<Cart>(COLLECTION).updateOne(
+    { customerId },
+    {
+      $set: {
+        items: [],
+        updatedAt: new Date(),
+      },
+    }
+  );
+};

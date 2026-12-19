@@ -13,7 +13,7 @@ export type OrderStatus =
   | "delivered"
   | "cancelled";
 
-export type PaymentMethod = "cod" | "sslcommerz";
+export type PaymentMethod = "cod" | "stripe";
 
 export type PaymentStatus =
   | "pending"
@@ -47,6 +47,10 @@ export interface Order {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
 
+  // Stripe payment information
+  stripeSessionId?: string;
+  paymentIntentId?: string;
+
   orderStatus: OrderStatus;
 
   shippingAddress: {
@@ -62,9 +66,7 @@ export interface Order {
 }
 
 // Create Order
-export const createOrderModel = async (
-  orderData: Order
-) => {
+export const createOrderModel = async (orderData: Order) => {
   const db = getDB();
 
   const result = await db
@@ -112,4 +114,46 @@ export const countCustomerOrdersModel = async (
   return db
     .collection<Order>(COLLECTION)
     .countDocuments({ customerId });
+};
+export const updateOrderStripeSessionModel = async (
+  orderId: ObjectId,
+  stripeSessionId: string
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION).updateOne(
+    { _id: orderId },
+    {
+      $set: {
+        stripeSessionId,
+        updatedAt: new Date(),
+      },
+    }
+  );
+};
+
+// Update Order After Stripe Payment
+export const updateOrderPaymentModel = async (
+  stripeSessionId: string,
+  paymentStatus: PaymentStatus,
+  paymentIntentId?: string
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION).updateOne(
+    {
+      stripeSessionId,
+      paymentStatus: "pending",
+    },
+    {
+      $set: {
+        paymentStatus,
+        ...(paymentIntentId ? { paymentIntentId } : {}),
+        ...(paymentStatus === "paid"
+          ? { orderStatus: "confirmed" as OrderStatus }
+          : {}),
+        updatedAt: new Date(),
+      },
+    }
+  );
 };

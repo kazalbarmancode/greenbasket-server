@@ -6,6 +6,7 @@ import {
   addProductToCartModel,
   removeProductFromCartModel,
   countCartItemsModel,
+  updateCartItemQuantityModel,
 } from "../models/cart.model.js";
 
 import { getDB } from "../config/database.js";
@@ -185,4 +186,51 @@ export const getCartCountService = async (customerId: string) => {
   }
 
   return countCartItemsModel(new ObjectId(customerId));
+};
+
+export const updateCartItemQuantityService = async (
+  customerId: string,
+  productId: string,
+  quantity: number
+) => {
+  if (!ObjectId.isValid(customerId)) {
+    throw new Error("Invalid customer ID");
+  }
+
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    throw new Error("Quantity must be at least 1");
+  }
+
+  const db = getDB();
+
+  const product = await db.collection("products").findOne({
+    _id: new ObjectId(productId),
+    isActive: true,
+  });
+
+  if (!product) {
+    throw new Error("Product not found or unavailable");
+  }
+
+  if (quantity > product.stock) {
+    throw new Error(
+      `Only ${product.stock} items are available in stock`
+    );
+  }
+
+  const result = await updateCartItemQuantityModel(
+    new ObjectId(customerId),
+    new ObjectId(productId),
+    quantity
+  );
+
+  if (result.matchedCount === 0) {
+    throw new Error("Product not found in your cart");
+  }
+
+  return getCustomerCartModel(new ObjectId(customerId));
 };

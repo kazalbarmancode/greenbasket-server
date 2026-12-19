@@ -10,6 +10,7 @@ import userRoutes from "./routes/user.routes.js";
 import productRoutes from "./routes/product.routes.js";
 import orderRoutes from "./routes/order.route.js";
 import cartRoutes from "./routes/cart.route.js";
+import categoryRoutes from "./routes/category.route.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -37,6 +38,7 @@ const startServer = async () => {
     app.use("/api/products", productRoutes);
     app.use("/api/orders", orderRoutes);
     app.use("/api/cart", cartRoutes);
+    app.use("/api/categories", categoryRoutes);
     // Health check
     app.get("/health", (_req, res) => {
       res.status(200).json({

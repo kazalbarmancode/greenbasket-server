@@ -8,6 +8,7 @@ import {
   addToCart,
   removeFromCart,
   getMyCartCount,
+  updateCartItemQuantity,
 } from "../controllers/cart.controller.js";
 
 const router = Router();
@@ -26,5 +27,6 @@ router.post("/add", addToCart);
 
 // Remove Product From Cart
 router.delete("/remove/:productId", removeFromCart);
+router.patch("/update/:productId", updateCartItemQuantity);
 
 export default router;
