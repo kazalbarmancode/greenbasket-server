@@ -1,10 +1,14 @@
 import { Router } from "express";
-import { getAllUsers } from "../controllers/user.controller.js";
 import { requireAuth } from "../middlewares/auth.middleware.js";
-import { requireRole } from "../middlewares/role.middleware.js";
 
 const router = Router();
 
-router.get("/", requireAuth, requireRole("admin"), getAllUsers);
+router.get("/me", requireAuth, (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "User authenticated successfully!",
+    user: res.locals.authUser,
+  });
+});
 
 export default router;

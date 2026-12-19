@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import {
@@ -8,12 +7,18 @@ import {
   getProductBySlug,
 } from "../controllers/product.controller.js";
 
+import { requireAuth } from "../middlewares/auth.middleware.js";
+
 const router = Router();
 
+// Public Routes
 router.get("/featured", getFeaturedProducts);
-router.get("/slug/:slug", getProductBySlug);
 router.get("/", getAllProducts);
 
+// Protected Route - Login Required
+router.get("/slug/:slug", requireAuth, getProductBySlug);
+
+// Create Product
 router.post("/", createProduct);
 
 export default router;
