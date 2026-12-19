@@ -35,14 +35,22 @@ export const getMyOrders: RequestHandler = async (
   }
 };
 
-// Get Logged-in Customer's Single Order
+
 export const getMyOrderById: RequestHandler = async (
   req,
   res
 ) => {
   try {
     const customerId = res.locals.user.id;
-    const orderId= req.params.orderId;
+    const orderId = req.params.orderId;
+
+    if (typeof orderId !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Invalid order ID",
+      });
+      return;
+    }
 
     const order = await getCustomerOrderByIdService(
       orderId,
@@ -64,6 +72,7 @@ export const getMyOrderById: RequestHandler = async (
     });
   }
 };
+
 
 // Get Logged-in Customer's Order Count
 export const getMyOrderCount: RequestHandler = async (

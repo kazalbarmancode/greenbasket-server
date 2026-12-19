@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import express from "express";
 
@@ -10,6 +9,7 @@ import { toNodeHandler } from "better-auth/node";
 import userRoutes from "./routes/user.routes.js";
 import productRoutes from "./routes/product.routes.js";
 import orderRoutes from "./routes/order.route.js";
+import cartRoutes from "./routes/cart.route.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -36,7 +36,7 @@ const startServer = async () => {
     app.use("/api/users", userRoutes);
     app.use("/api/products", productRoutes);
     app.use("/api/orders", orderRoutes);
-
+    app.use("/api/cart", cartRoutes);
     // Health check
     app.get("/health", (_req, res) => {
       res.status(200).json({
