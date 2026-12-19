@@ -1,4 +1,6 @@
 
+import { ObjectId } from "mongodb";
+
 import { getDB } from "../config/database.js";
 import type { Product } from "../types/product.js";
 
@@ -13,19 +15,21 @@ export interface GetAllProductsParams {
   maxPrice?: number | undefined;
   inStockOnly?: boolean | undefined;
   sortBy?: string | undefined;
+  includeInactive?: boolean;
 }
+
 // Create Product
 export const createProductModel = async (product: Product) => {
   const db = getDB();
 
-  return await db.collection(COLLECTION).insertOne(product);
+  return db.collection<Product>(COLLECTION).insertOne(product);
 };
 
 // Get Featured Products
 export const getFeaturedProductsModel = async () => {
   const db = getDB();
 
-  return await db
+  return db
     .collection(COLLECTION)
     .aggregate([
       {
@@ -81,6 +85,8 @@ export const getFeaturedProductsModel = async () => {
           discountPrice: 1,
           unit: 1,
           stock: 1,
+          isFeatured: 1,
+          isActive: 1,
           storeName: "$store.name",
           categoryName: "$category.name",
           availability: {
@@ -107,16 +113,24 @@ export const getAllProductsModel = async (
     maxPrice,
     inStockOnly,
     sortBy,
+    includeInactive,
   } = params;
 
   const skip = (page - 1) * limit;
 
-  const pipeline: any[] = [
-    {
+  const pipeline: any[] = [];
+
+  // Public users see only active products.
+  // Admin can request both active and inactive products.
+  if (!includeInactive) {
+    pipeline.push({
       $match: {
         isActive: true,
       },
-    },
+    });
+  }
+
+  pipeline.push(
     {
       $lookup: {
         from: "stores",
@@ -144,14 +158,20 @@ export const getAllProductsModel = async (
         path: "$category",
         preserveNullAndEmptyArrays: true,
       },
-    },
-  ];
+    }
+  );
 
   const match: Record<string, any> = {};
 
   if (search?.trim()) {
-    const safeSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = { $regex: safeSearch, $options: "i" };
+    const safeSearch = search
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const regex = {
+      $regex: safeSearch,
+      $options: "i",
+    };
 
     match.$or = [
       { name: regex },
@@ -164,7 +184,10 @@ export const getAllProductsModel = async (
   }
 
   if (category && category !== "all") {
-    const safeCategory = category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const safeCategory = category.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
 
     match["category.name"] = {
       $regex: `^${safeCategory}$`,
@@ -185,11 +208,15 @@ export const getAllProductsModel = async (
   }
 
   if (inStockOnly) {
-    match.stock = { $gt: 0 };
+    match.stock = {
+      $gt: 0,
+    };
   }
 
   if (Object.keys(match).length > 0) {
-    pipeline.push({ $match: match });
+    pipeline.push({
+      $match: match,
+    });
   }
 
   pipeline.push({
@@ -240,6 +267,7 @@ export const getAllProductsModel = async (
             discountPrice: 1,
             unit: 1,
             stock: 1,
+            isActive: 1,
             isFeatured: 1,
             createdAt: 1,
             storeName: "$store.name",
@@ -268,7 +296,6 @@ export const getAllProductsModel = async (
     total,
   };
 };
-
 
 // Get Product Details By Slug
 export const getProductBySlugModel = async (slug: string) => {
@@ -323,11 +350,10 @@ export const getProductBySlugModel = async (slug: string) => {
           unit: 1,
           stock: 1,
           isFeatured: 1,
+          isActive: 1,
           createdAt: 1,
-
           storeName: "$store.name",
           categoryName: "$category.name",
-
           availability: {
             $gt: ["$stock", 0],
           },
@@ -337,4 +363,35 @@ export const getProductBySlugModel = async (slug: string) => {
     .toArray();
 
   return products[0] ?? null;
+};
+
+// Get Product By ID (Admin)
+export const getProductByIdModel = async (
+  productId: ObjectId
+) => {
+  const db = getDB();
+
+  return db.collection<Product>(COLLECTION).findOne({
+    _id: productId,
+  });
+};
+
+// Update Product (Admin)
+export const updateProductModel = async (
+  productId: ObjectId,
+  updateData: Partial<Product>
+) => {
+  const db = getDB();
+
+  return db.collection<Product>(COLLECTION).updateOne(
+    {
+      _id: productId,
+    },
+    {
+      $set: {
+        ...updateData,
+        updatedAt: new Date(),
+      },
+    }
+  );
 };

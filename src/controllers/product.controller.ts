@@ -7,6 +7,9 @@ import {
   getFeaturedProductsService,
   getAllProductsService,
   getProductBySlugService,
+  updateProductService,
+  updateProductStatusService,
+  updateProductFeaturedService,
 } from "../services/product.service.js";
 
 import type { Product } from "../types/product.js";
@@ -108,9 +111,7 @@ export const createProduct = async (req: Request, res: Response) => {
     });
   } catch (error) {
     const message =
-      error instanceof Error
-        ? error.message
-        : "Something went wrong";
+      error instanceof Error ? error.message : "Something went wrong";
 
     return res.status(400).json({
       success: false,
@@ -142,10 +143,11 @@ export const getFeaturedProducts = async (
   }
 };
 
-// Get All Products with Server-side Pagination
-export const getAllProducts = async (
+// Shared Product Listing Handler
+const getProducts = async (
   req: Request,
-  res: Response
+  res: Response,
+  includeInactive: boolean
 ) => {
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -206,6 +208,7 @@ export const getAllProducts = async (
       maxPrice,
       inStockOnly,
       sortBy,
+      includeInactive,
     });
 
     return res.status(200).json({
@@ -215,11 +218,305 @@ export const getAllProducts = async (
       pagination: result.pagination,
     });
   } catch (error) {
-    console.error("Get All Products Error:", error);
+    console.error("Get Products Error:", error);
 
     return res.status(500).json({
       success: false,
       message: "Failed to fetch products",
+    });
+  }
+};
+
+// Public: Get Active Products Only
+export const getAllProducts = async (
+  req: Request,
+  res: Response
+) => {
+  return getProducts(req, res, false);
+};
+
+// Admin: Get All Products Including Inactive
+export const getAllProductsForAdmin = async (
+  req: Request,
+  res: Response
+) => {
+  return getProducts(req, res, true);
+};
+
+// Update Product Information
+export const updateProduct = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+   const id = req.params.id;
+
+if (typeof id !== "string" || !ObjectId.isValid(id)) {
+  return res.status(400).json({
+    success: false,
+    message: "Invalid product ID",
+  });
+}
+
+    const body = req.body as Record<string, unknown>;
+    const updateData: Partial<Product> = {};
+
+    if (body.name !== undefined) {
+      if (typeof body.name !== "string" || !body.name.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product name",
+        });
+      }
+      updateData.name = body.name.trim();
+    }
+
+    if (body.slug !== undefined) {
+      if (typeof body.slug !== "string" || !body.slug.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product slug",
+        });
+      }
+      updateData.slug = body.slug.trim();
+    }
+
+    if (body.description !== undefined) {
+      if (typeof body.description !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product description",
+        });
+      }
+      updateData.description = body.description;
+    }
+
+    if (body.image !== undefined) {
+      if (typeof body.image !== "string" || !body.image.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product image",
+        });
+      }
+      updateData.image = body.image.trim();
+    }
+
+    if (body.categoryId !== undefined) {
+      if (
+        typeof body.categoryId !== "string" ||
+        !ObjectId.isValid(body.categoryId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid category ID",
+        });
+      }
+      updateData.categoryId = new ObjectId(body.categoryId);
+    }
+
+    if (body.storeId !== undefined) {
+      if (
+        typeof body.storeId !== "string" ||
+        !ObjectId.isValid(body.storeId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid store ID",
+        });
+      }
+      updateData.storeId = new ObjectId(body.storeId);
+    }
+
+    if (body.price !== undefined) {
+      const price = Number(body.price);
+
+      if (!Number.isFinite(price) || price < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product price",
+        });
+      }
+      updateData.price = price;
+    }
+
+    if (body.discountPrice !== undefined) {
+      if (body.discountPrice === null) {
+        updateData.discountPrice = null;
+      } else {
+        const discountPrice = Number(body.discountPrice);
+
+        if (!Number.isFinite(discountPrice) || discountPrice < 0) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid discount price",
+          });
+        }
+        updateData.discountPrice = discountPrice;
+      }
+    }
+
+    if (body.price !== undefined || body.discountPrice !== undefined) {
+      const finalPrice = updateData.price;
+      const finalDiscount = updateData.discountPrice;
+
+      if (
+        finalPrice !== undefined &&
+        finalDiscount !== undefined &&
+        finalDiscount !== null &&
+        finalDiscount > finalPrice
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Discount price cannot exceed regular price",
+        });
+      }
+    }
+
+    if (body.unit !== undefined) {
+      if (typeof body.unit !== "string" || !body.unit.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product unit",
+        });
+      }
+      updateData.unit = body.unit.trim();
+    }
+
+    if (body.stock !== undefined) {
+      const stock = Number(body.stock);
+
+      if (!Number.isInteger(stock) || stock < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product stock",
+        });
+      }
+      updateData.stock = stock;
+    }
+
+    if (body.isActive !== undefined) {
+      if (typeof body.isActive !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "isActive must be true or false",
+        });
+      }
+      updateData.isActive = body.isActive;
+    }
+
+    if (body.isFeatured !== undefined) {
+      if (typeof body.isFeatured !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "isFeatured must be true or false",
+        });
+      }
+      updateData.isFeatured = body.isFeatured;
+    }
+
+    const result = await updateProductService(id, updateData);
+
+    return res.status(200).json({
+      success: true,
+      message: "Product updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    const status =
+      message === "Product not found" ? 404 : 400;
+
+    return res.status(status).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+// Activate / Deactivate Product
+export const updateProductStatus = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const id = req.params.id;
+const { isActive } = req.body;
+
+if (typeof id !== "string" || !ObjectId.isValid(id)) {
+  return res.status(400).json({
+    success: false,
+    message: "Invalid product ID",
+  });
+}
+
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isActive must be true or false",
+      });
+    }
+
+    const result = await updateProductStatusService(id, isActive);
+
+    return res.status(200).json({
+      success: true,
+      message: isActive
+        ? "Product activated successfully"
+        : "Product deactivated successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    return res.status(message === "Product not found" ? 404 : 400).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+// Enable / Disable Featured Product
+export const updateProductFeatured = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const id = req.params.id;
+    const { isFeatured } = req.body;
+
+    if (typeof id !== "string" || !ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    if (typeof isFeatured !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isFeatured must be true or false",
+      });
+    }
+
+    const result = await updateProductFeaturedService(id, isFeatured);
+
+    return res.status(200).json({
+      success: true,
+      message: isFeatured
+        ? "Product marked as featured"
+        : "Product removed from featured",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    return res.status(message === "Product not found" ? 404 : 400).json({
+      success: false,
+      message,
     });
   }
 };

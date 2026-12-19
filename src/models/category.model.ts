@@ -16,7 +16,8 @@ export const createCategoryModel = async (category: Category) => {
 export const getAllCategoriesModel = async () => {
   const db = getDB();
 
-  return db.collection<Category>(COLLECTION)
+  return db
+    .collection<Category>(COLLECTION)
     .find()
     .sort({ sortOrder: 1, createdAt: -1 })
     .toArray();
@@ -26,7 +27,8 @@ export const getAllCategoriesModel = async () => {
 export const getActiveCategoriesModel = async () => {
   const db = getDB();
 
-  return db.collection<Category>(COLLECTION)
+  return db
+    .collection<Category>(COLLECTION)
     .find({ isActive: true })
     .sort({ sortOrder: 1 })
     .toArray();
@@ -84,4 +86,30 @@ export const deactivateCategoryModel = async (
       },
     }
   );
+};
+
+// Activate Category
+export const activateCategoryModel = async (
+  categoryId: ObjectId
+) => {
+  const db = getDB();
+
+  return db.collection<Category>(COLLECTION).updateOne(
+    { _id: categoryId },
+    {
+      $set: {
+        isActive: true,
+        updatedAt: new Date(),
+      },
+    }
+  );
+};
+
+// Check Category Slug (including inactive categories)
+export const getCategoryBySlugForAdminModel = async (slug: string) => {
+  const db = getDB();
+
+  return db.collection<Category>(COLLECTION).findOne({
+    slug,
+  });
 };
