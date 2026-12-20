@@ -14,6 +14,11 @@ import {
   failPendingOrdersByIdsModel,
   type Order,
   type OrderItem,
+  type PaymentStatus,
+  type PaymentMethod,
+  updateOrderStatusModel,
+  getAllOrdersModel,
+  getAllPaymentsModel,
 } from "../models/order.model.js";
 
 import {
@@ -561,4 +566,100 @@ export const countCustomerOrdersService = async (
   }
 
   return countCustomerOrdersModel(new ObjectId(customerId));
+};
+// Get All Orders (Admin)
+export const getAllOrdersService = async (
+  status?: string
+) => {
+  const validStatuses: Order["orderStatus"][] = [
+    "pending",
+    "confirmed",
+    "processing",
+    "shipped",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+  ];
+
+  if (status && !validStatuses.includes(status as Order["orderStatus"])) {
+    throw new Error("Invalid order status");
+  }
+
+  return getAllOrdersModel(
+    status ? (status as Order["orderStatus"]) : undefined
+  );
+};
+
+// Update Order Status (Admin)
+export const updateOrderStatusService = async (
+  orderId: string,
+  status: string
+) => {
+  if (!ObjectId.isValid(orderId)) {
+    throw new Error("Invalid order ID");
+  }
+
+  const validStatuses: Order["orderStatus"][] = [
+    "pending",
+    "confirmed",
+    "processing",
+    "shipped",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+  ];
+
+  if (!validStatuses.includes(status as Order["orderStatus"])) {
+    throw new Error("Invalid order status");
+  }
+
+  const result = await updateOrderStatusModel(
+    new ObjectId(orderId),
+    status as Order["orderStatus"]
+  );
+
+  if (result.matchedCount === 0) {
+    throw new Error(
+      "Order not found or Stripe payment is not completed"
+    );
+  }
+
+  return result;
+};
+
+ // Get All Payments (Admin)
+export const getAllPaymentsService = async (
+  status?: string,
+  method?: string
+) => {
+  const validStatuses: PaymentStatus[] = [
+    "pending",
+    "paid",
+    "failed",
+    "refunded",
+  ];
+
+  const validMethods: PaymentMethod[] = [
+    "cod",
+    "stripe",
+  ];
+
+  if (
+    status &&
+    !validStatuses.includes(status as PaymentStatus)
+  ) {
+    throw new Error("Invalid payment status");
+  }
+
+  if (
+    method &&
+    !validMethods.includes(method as PaymentMethod)
+  ) {
+    throw new Error("Invalid payment method");
+  }
+
+  return getAllPaymentsModel(
+    status ? (status as PaymentStatus) : undefined,
+    method ? (method as PaymentMethod) : undefined
+  );
 };

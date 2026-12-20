@@ -226,6 +226,7 @@ export const failPendingOrdersByIdsModel = async (
     { session }
   );
 };
+
 // Update Payment Status
 export const updateOrderPaymentModel = async (
   stripeSessionId: string,
@@ -239,6 +240,7 @@ export const updateOrderPaymentModel = async (
     paymentStatus: PaymentStatus;
     paymentIntentId?: string;
     orderStatus?: OrderStatus;
+    paidAt?: Date;
     updatedAt: Date;
   } = {
     paymentStatus,
@@ -251,6 +253,7 @@ export const updateOrderPaymentModel = async (
 
   if (paymentStatus === "paid") {
     update.orderStatus = "confirmed";
+    update.paidAt = new Date();
   }
 
   if (paymentStatus === "failed") {
@@ -270,4 +273,73 @@ export const updateOrderPaymentModel = async (
       ...(session ? { session } : {}),
     }
   );
+};
+
+// Get All Orders (Admin)
+export const getAllOrdersModel = async (
+  status?: OrderStatus
+) => {
+  const db = getDB();
+
+  const filter = status ? { orderStatus: status } : {};
+
+  return db
+    .collection<Order>(COLLECTION)
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+// Update Order Status (Admin)
+export const updateOrderStatusModel = async (
+  orderId: ObjectId,
+  orderStatus: OrderStatus
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION).updateOne(
+    {
+      _id: orderId,
+      // Do not allow admin to override unpaid Stripe orders.
+      $or: [
+        { paymentMethod: "cod" },
+        {
+          paymentMethod: "stripe",
+          paymentStatus: "paid",
+        },
+      ],
+    },
+    {
+      $set: {
+        orderStatus,
+        updatedAt: new Date(),
+      },
+    }
+  );
+};
+
+export const getAllPaymentsModel = async (
+  status?: PaymentStatus,
+  method?: PaymentMethod
+) => {
+  const db = getDB();
+
+  const filter: {
+    paymentStatus?: PaymentStatus;
+    paymentMethod?: PaymentMethod;
+  } = {};
+
+  if (status) {
+    filter.paymentStatus = status;
+  }
+
+  if (method) {
+    filter.paymentMethod = method;
+  }
+
+  return db
+    .collection<Order>(COLLECTION)
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .toArray();
 };

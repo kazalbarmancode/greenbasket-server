@@ -6,6 +6,9 @@ import {
   getCustomerOrderByIdService,
   countCustomerOrdersService,
   createOrderService,
+  updateOrderStatusService,
+  getAllOrdersService,
+  getAllPaymentsService,
 } from "../services/order.service.js";
 
 // Get Logged-in Customer's Orders
@@ -157,4 +160,133 @@ export const createOrder: RequestHandler = async (
     });
   }
 };
+// Admin: Get All Orders
+export const getAllOrders: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const status =
+      typeof req.query.status === "string"
+        ? req.query.status
+        : undefined;
 
+    const orders = await getAllOrdersService(status);
+
+    res.status(200).json({
+      success: true,
+      message: "All orders fetched successfully",
+      data: orders,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch orders",
+    });
+  }
+};
+
+// Admin: Update Order Status
+export const updateOrderStatus: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const orderId = req.params.orderId;
+    const { orderStatus } = req.body;
+
+    if (typeof orderId !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Invalid order ID",
+      });
+      return;
+    }
+
+    if (typeof orderStatus !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Order status is required",
+      });
+      return;
+    }
+
+    await updateOrderStatusService(orderId, orderStatus);
+
+    res.status(200).json({
+      success: true,
+      message: "Order status updated successfully",
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to update order status",
+    });
+  }
+};
+
+// Admin: Get All Payments
+export const getAllPayments: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const status =
+      typeof req.query.status === "string"
+        ? req.query.status
+        : undefined;
+
+    const method =
+      typeof req.query.method === "string"
+        ? req.query.method
+        : undefined;
+
+    const payments = await getAllPaymentsService(
+      status,
+      method
+    );
+
+    const totalAmount = payments.reduce(
+      (total, payment) => total + payment.totalAmount,
+      0
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Payments fetched successfully",
+      data: {
+        payments,
+        summary: {
+          totalPayments: payments.length,
+          totalAmount,
+          paidPayments: payments.filter(
+            (p) => p.paymentStatus === "paid"
+          ).length,
+          pendingPayments: payments.filter(
+            (p) => p.paymentStatus === "pending"
+          ).length,
+          failedPayments: payments.filter(
+            (p) => p.paymentStatus === "failed"
+          ).length,
+          refundedPayments: payments.filter(
+            (p) => p.paymentStatus === "refunded"
+          ).length,
+        },
+      },
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch payments",
+    });
+  }
+};
