@@ -180,3 +180,29 @@ export const clearCustomerCartModel = async (
     }
   );
 };
+export const removeCartItemsByProductIdsModel = async (
+  customerId: ObjectId,
+  productIds: ObjectId[]
+) => {
+  if (productIds.length === 0) {
+    return { modifiedCount: 0 };
+  }
+
+  const db = getDB();
+
+  return db.collection(COLLECTION).updateOne(
+    { customerId },
+    {
+      $pull: {
+        items: {
+          productId: {
+            $in: productIds,
+          },
+        },
+      },
+      $set: {
+        updatedAt: new Date(),
+      },
+    } as any
+  );
+};

@@ -4,6 +4,7 @@ import { Router } from "express";
 import { requireAuth } from "../middlewares/auth.middleware.js";
 
 import {
+  createOrder,
   getMyOrders,
   getMyOrderById,
   getMyOrderCount,
@@ -13,6 +14,9 @@ const router = Router();
 
 // All routes require authentication
 router.use(requireAuth);
+
+// POST /api/orders/checkout
+router.post("/checkout", createOrder);
 
 // GET /api/orders/my-orders
 router.get("/my-orders", getMyOrders);

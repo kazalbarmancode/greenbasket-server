@@ -5,6 +5,7 @@ import {
   getCustomerOrdersService,
   getCustomerOrderByIdService,
   countCustomerOrdersService,
+  createOrderService,
 } from "../services/order.service.js";
 
 // Get Logged-in Customer's Orders
@@ -99,6 +100,33 @@ export const getMyOrderCount: RequestHandler = async (
         error instanceof Error
           ? error.message
           : "Failed to fetch order count",
+    });
+  }
+};
+
+export const createOrder: RequestHandler = async (req, res) => {
+  try {
+    const customerId = res.locals.user.id;
+
+    const orders = await createOrderService(
+      customerId,
+      req.body
+    );
+
+    res.status(201).json({
+      success: true,
+      message: "Order placed successfully!",
+      data: orders,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Failed to place order";
+
+    res.status(400).json({
+      success: false,
+      message,
     });
   }
 };
