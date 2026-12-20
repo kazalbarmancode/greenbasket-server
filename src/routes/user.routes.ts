@@ -6,24 +6,22 @@ import { requireRole } from "../middlewares/role.middleware.js";
 
 import {
   getAllUsers,
+  getMyProfile,
   updateMyProfile,
+  updateUserRole,
+  toggleUserBlock,
+  deleteUser,
 } from "../controllers/user.controller.js";
 
 const router = Router();
 
-// All authenticated users can view their own profile
-router.get("/me", requireAuth, (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "User profile fetched successfully!",
-    user: res.locals.user,
-  });
-});
+// Logged-in user's profile
+router.get("/me", requireAuth, getMyProfile);
 
-// All authenticated users can update their own profile
+// Update own profile
 router.patch("/me", requireAuth, updateMyProfile);
 
-// Only Admin can view all users
+// Admin only: Get all users
 router.get(
   "/",
   requireAuth,
@@ -31,4 +29,25 @@ router.get(
   getAllUsers
 );
 
+// Admin only: Update user role
+router.patch(
+  "/:userId/role",
+  requireAuth,
+  requireRole("admin"),
+  updateUserRole
+);
+
+// Admin only: Block or unblock user
+router.patch(
+  "/:userId/block",
+  requireAuth,
+  requireRole("admin"),
+  toggleUserBlock
+);
+router.delete(
+  "/:userId",
+  requireAuth,
+  requireRole("admin"),
+  deleteUser
+);
 export default router;

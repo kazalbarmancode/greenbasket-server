@@ -27,16 +27,16 @@ export interface OrderItem {
   productImage: string;
   quantity: number;
   price: number;
+  originalSubtotal: number;
   subtotal: number;
+  discount: number;
 }
 
 export interface Order {
   _id?: ObjectId;
   orderNumber: string;
-
   customerId: ObjectId;
   storeId: ObjectId;
-
   items: OrderItem[];
 
   subtotal: number;
@@ -64,7 +64,7 @@ export interface Order {
   updatedAt: Date;
 }
 
-// Create Order (supports MongoDB transaction)
+// Create Order
 export const createOrderModel = async (
   orderData: Order,
   session?: ClientSession
@@ -122,13 +122,17 @@ export const countCustomerOrdersModel = async (
 
 // Update Stripe Session ID
 export const updateOrderStripeSessionModel = async (
-  orderId: ObjectId,
+  orderIds: ObjectId[],
   stripeSessionId: string
 ) => {
   const db = getDB();
 
-  return db.collection<Order>(COLLECTION).updateOne(
-    { _id: orderId },
+  return db.collection<Order>(COLLECTION).updateMany(
+    {
+      _id: { $in: orderIds },
+      paymentMethod: "stripe",
+      paymentStatus: "pending",
+    },
     {
       $set: {
         stripeSessionId,
@@ -138,31 +142,132 @@ export const updateOrderStripeSessionModel = async (
   );
 };
 
-// Update all Orders belonging to a Stripe Checkout Session
-export const updateOrderPaymentModel = async (
+// Get all Orders belonging to a Stripe Session
+export const getOrdersByStripeSessionModel = async (
   stripeSessionId: string,
-  paymentStatus: PaymentStatus,
-  paymentIntentId?: string
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db
+    .collection<Order>(COLLECTION)
+    .find(
+      {
+        stripeSessionId,
+        paymentMethod: "stripe",
+      },
+      {
+        ...(session ? { session } : {}),
+      }
+    )
+    .toArray();
+};
+
+export const getPendingOrdersByStripeSessionModel = async (
+  stripeSessionId: string,
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION)
+    .find(
+      {
+        stripeSessionId,
+        paymentMethod: "stripe",
+        paymentStatus: "pending",
+      },
+      {
+        ...(session ? { session } : {}),
+      }
+    )
+    .toArray();
+};
+
+
+export const getOrdersByIdsModel = async (
+  orderIds: ObjectId[],
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION)
+    .find(
+      {
+        _id: { $in: orderIds },
+        paymentMethod: "stripe",
+        paymentStatus: "pending",
+      },
+      {
+        ...(session ? { session } : {}),
+      }
+    )
+    .toArray();
+};
+
+export const failPendingOrdersByIdsModel = async (
+  orderIds: ObjectId[],
+  session: ClientSession
 ) => {
   const db = getDB();
 
   return db.collection<Order>(COLLECTION).updateMany(
     {
-      stripeSessionId,
+      _id: { $in: orderIds },
+      paymentMethod: "stripe",
       paymentStatus: "pending",
     },
     {
       $set: {
-        paymentStatus,
-        ...(paymentIntentId ? { paymentIntentId } : {}),
-        ...(paymentStatus === "paid"
-          ? { orderStatus: "confirmed" as OrderStatus }
-          : {}),
-        ...(paymentStatus === "failed"
-          ? { orderStatus: "cancelled" as OrderStatus }
-          : {}),
+        paymentStatus: "failed",
+        orderStatus: "cancelled",
         updatedAt: new Date(),
       },
+    },
+    { session }
+  );
+};
+// Update Payment Status
+export const updateOrderPaymentModel = async (
+  stripeSessionId: string,
+  paymentStatus: PaymentStatus,
+  paymentIntentId?: string,
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  const update: {
+    paymentStatus: PaymentStatus;
+    paymentIntentId?: string;
+    orderStatus?: OrderStatus;
+    updatedAt: Date;
+  } = {
+    paymentStatus,
+    updatedAt: new Date(),
+  };
+
+  if (paymentIntentId) {
+    update.paymentIntentId = paymentIntentId;
+  }
+
+  if (paymentStatus === "paid") {
+    update.orderStatus = "confirmed";
+  }
+
+  if (paymentStatus === "failed") {
+    update.orderStatus = "cancelled";
+  }
+
+  return db.collection<Order>(COLLECTION).updateMany(
+    {
+      stripeSessionId,
+      paymentMethod: "stripe",
+      paymentStatus: "pending",
+    },
+    {
+      $set: update,
+    },
+    {
+      ...(session ? { session } : {}),
     }
   );
 };

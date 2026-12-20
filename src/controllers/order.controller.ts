@@ -104,29 +104,57 @@ export const getMyOrderCount: RequestHandler = async (
   }
 };
 
-export const createOrder: RequestHandler = async (req, res) => {
+export const createOrder: RequestHandler = async (
+  req,
+  res
+) => {
   try {
     const customerId = res.locals.user.id;
 
-    const orders = await createOrderService(
+    if (!customerId) {
+      res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+      return;
+    }
+
+    const result = await createOrderService(
       customerId,
       req.body
     );
 
+    // COD response
+    if (Array.isArray(result)) {
+      res.status(201).json({
+        success: true,
+        message: "Order placed successfully!",
+        data: result,
+      });
+      return;
+    }
+
+    // Stripe response
     res.status(201).json({
       success: true,
-      message: "Order placed successfully!",
-      data: orders,
+      message: "Stripe checkout session created successfully!",
+      data: {
+        paymentMethod: result.paymentMethod,
+        checkoutUrl: result.checkoutUrl,
+        sessionId: result.sessionId,
+        orders: result.orders,
+      },
     });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to place order";
+    console.error("Create order error:", error);
 
     res.status(400).json({
       success: false,
-      message,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to create order",
     });
   }
 };
+

@@ -505,3 +505,29 @@ export const updateProductStockModel = async (
     }
   );
 };
+
+// Restore Product Stock (Stripe Payment Failed / Expired)
+export const restoreProductStockModel = async (
+  productId: ObjectId,
+  quantity: number,
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db.collection<Product>(COLLECTION).updateOne(
+    {
+      _id: productId,
+    },
+    {
+      $inc: {
+        stock: quantity,
+      },
+      $set: {
+        updatedAt: new Date(),
+      },
+    },
+    {
+      ...(session ? { session } : {}),
+    }
+  );
+};

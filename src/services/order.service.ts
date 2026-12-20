@@ -2,12 +2,16 @@
 import { ObjectId } from "mongodb";
 
 import { getMongoSession } from "../config/database.js";
+import { stripe } from "../config/stripe.js";
 
 import {
   createOrderModel,
   getCustomerOrdersModel,
   getCustomerOrderByIdModel,
   countCustomerOrdersModel,
+  updateOrderStripeSessionModel,
+  getOrdersByIdsModel,
+  failPendingOrdersByIdsModel,
   type Order,
   type OrderItem,
 } from "../models/order.model.js";
@@ -21,12 +25,13 @@ import {
 import {
   getProductsByIdsModel,
   updateProductStockModel,
+  restoreProductStockModel,
 } from "../models/product.model.js";
 
 import { getStoreByIdModel } from "../models/store.model.js";
 
 export interface CheckoutInput {
-  paymentMethod: "cod";
+  paymentMethod: "cod" | "stripe";
   shippingAddress: {
     fullName: string;
     phone: string;
@@ -38,11 +43,72 @@ export interface CheckoutInput {
 
 const DELIVERY_CHARGE = 60;
 
-// Generate Order Number
 const generateOrderNumber = () => {
   return `GB-${Date.now()}-${Math.floor(
     1000 + Math.random() * 9000
   )}`;
+};
+
+// Restore stock and cancel pending Stripe orders
+const rollbackStripeOrders = async (orderIds: ObjectId[]) => {
+  if (orderIds.length === 0) return;
+
+  const session = getMongoSession();
+
+  try {
+    session.startTransaction();
+
+    const pendingOrders = await getOrdersByIdsModel(
+      orderIds,
+      session
+    );
+
+    if (pendingOrders.length === 0) {
+      await session.commitTransaction();
+      return;
+    }
+
+    if (pendingOrders.length !== orderIds.length) {
+      throw new Error(
+        "Could not safely restore all pending orders"
+      );
+    }
+
+    const result = await failPendingOrdersByIdsModel(
+      orderIds,
+      session
+    );
+
+    if (result.modifiedCount !== pendingOrders.length) {
+      throw new Error("Could not cancel all pending orders");
+    }
+
+    for (const order of pendingOrders) {
+      for (const item of order.items) {
+        const stockResult = await restoreProductStockModel(
+          item.productId,
+          item.quantity,
+          session
+        );
+
+        if (stockResult.modifiedCount !== 1) {
+          throw new Error(
+            `Could not restore stock for ${item.productName}`
+          );
+        }
+      }
+    }
+
+    await session.commitTransaction();
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 };
 
 // Create Order
@@ -54,14 +120,15 @@ export const createOrderService = async (
     throw new Error("Invalid customer ID");
   }
 
-  const customerObjectId = new ObjectId(customerId);
-
-  // Validate payment method
-  if (input.paymentMethod !== "cod") {
-    throw new Error("Currently only Cash on Delivery is available");
+  if (
+    input.paymentMethod !== "cod" &&
+    input.paymentMethod !== "stripe"
+  ) {
+    throw new Error("Invalid payment method");
   }
 
-  // Validate shipping address
+  const customerObjectId = new ObjectId(customerId);
+
   const { fullName, phone, address, city, postalCode } =
     input.shippingAddress;
 
@@ -97,7 +164,6 @@ export const createOrderService = async (
     initialProductIds
   );
 
-  // Find deleted products
   const existingProductIds = new Set(
     initialProducts.map((product) => product._id!.toString())
   );
@@ -108,7 +174,7 @@ export const createOrderService = async (
     )
     .map((item) => item.productId);
 
-  // Remove unavailable products from cart
+  // Remove unavailable products
   if (unavailableProductIds.length > 0) {
     await removeCartItemsByProductIdsModel(
       customerObjectId,
@@ -116,7 +182,6 @@ export const createOrderService = async (
     );
   }
 
-  // Reload cart after cleanup
   const updatedCart = await getCustomerCartModel(customerObjectId);
 
   if (!updatedCart || updatedCart.items.length === 0) {
@@ -131,7 +196,6 @@ export const createOrderService = async (
   try {
     session.startTransaction();
 
-    // Get cart inside transaction
     const cart = await getCustomerCartModel(
       customerObjectId,
       session
@@ -141,7 +205,6 @@ export const createOrderService = async (
       throw new Error("Your cart is empty");
     }
 
-    // Get products
     const productIds = cart.items.map(
       (item) => item.productId
     );
@@ -157,7 +220,6 @@ export const createOrderService = async (
       );
     }
 
-    // Map products by ID
     const productMap = new Map(
       products.map((product) => [
         product._id!.toString(),
@@ -218,8 +280,10 @@ export const createOrderService = async (
         productName: product.name,
         productImage: product.image,
         quantity: cartItem.quantity,
-        price: originalPrice,
-        subtotal: itemSubtotal,
+        price: sellingPrice,
+        originalSubtotal: itemSubtotal,
+        subtotal: itemSubtotal - itemDiscount,
+        discount: itemDiscount,
       };
 
       const storeId = product.storeId;
@@ -263,10 +327,8 @@ export const createOrderService = async (
 
       const order: Order = {
         orderNumber: generateOrderNumber(),
-
         customerId: customerObjectId,
         storeId: group.storeId,
-
         items: group.items,
 
         subtotal,
@@ -274,9 +336,8 @@ export const createOrderService = async (
         deliveryCharge,
         totalAmount,
 
-        paymentMethod: "cod",
+        paymentMethod: input.paymentMethod,
         paymentStatus: "pending",
-
         orderStatus: "pending",
 
         shippingAddress: {
@@ -293,7 +354,6 @@ export const createOrderService = async (
         updatedAt: new Date(),
       };
 
-      // Save order
       const createdOrder = await createOrderModel(
         order,
         session
@@ -323,10 +383,7 @@ export const createOrderService = async (
       session
     );
 
-    // Commit transaction
     await session.commitTransaction();
-
-    return orders;
   } catch (error) {
     if (session.inTransaction()) {
       await session.abortTransaction();
@@ -335,6 +392,128 @@ export const createOrderService = async (
     throw error;
   } finally {
     await session.endSession();
+  }
+
+  // COD checkout
+  if (input.paymentMethod === "cod") {
+    return orders;
+  }
+
+  // Stripe checkout
+  const orderIds = orders
+    .map((order) => order._id)
+    .filter((id): id is ObjectId => id instanceof ObjectId);
+
+  if (orderIds.length !== orders.length) {
+    throw new Error("Could not identify all created orders");
+  }
+
+  let stripeSessionId: string | undefined;
+
+  try {
+    const clientUrl = process.env.CLIENT_URL?.replace(/\/+$/, "");
+
+    if (!clientUrl) {
+      throw new Error("CLIENT_URL is not configured");
+    }
+
+    const lineItems = orders.flatMap((order) => {
+      const productItems = order.items.map((item) => ({
+        price_data: {
+          currency: "bdt" as const,
+          product_data: {
+            name: item.productName,
+          },
+          unit_amount: Math.round(item.price * 100),
+        },
+        quantity: item.quantity,
+      }));
+
+      return [
+        ...productItems,
+        {
+          price_data: {
+            currency: "bdt" as const,
+            product_data: {
+              name: `Delivery Charge - ${order.orderNumber}`,
+            },
+            unit_amount: Math.round(
+              order.deliveryCharge * 100
+            ),
+          },
+          quantity: 1,
+        },
+      ];
+    });
+
+    const checkoutSession =
+      await stripe.checkout.sessions.create({
+        mode: "payment",
+        line_items: lineItems,
+
+        // IMPORTANT: This is the actual My Orders route
+        success_url:
+          `${clientUrl}/dashboard/customer/my-orders` +
+          "?payment=success&session_id={CHECKOUT_SESSION_ID}",
+
+        cancel_url:
+          `${clientUrl}/dashboard/customer/cart?payment=cancelled`,
+
+        metadata: {
+          customerId,
+          orderIds: orderIds.map((id) => id.toString()).join(","),
+        },
+      });
+
+    // Save session ID for rollback if something fails later
+    stripeSessionId = checkoutSession.id;
+
+    if (!checkoutSession.url) {
+      throw new Error("Stripe checkout URL was not generated");
+    }
+
+    const updateResult = await updateOrderStripeSessionModel(
+      orderIds,
+      checkoutSession.id
+    );
+
+    if (updateResult.modifiedCount !== orderIds.length) {
+      throw new Error(
+        "Could not link Stripe session to all orders"
+      );
+    }
+
+    return {
+      paymentMethod: "stripe" as const,
+      checkoutUrl: checkoutSession.url,
+      sessionId: checkoutSession.id,
+      orders,
+    };
+  } catch (error) {
+    // Expire an unused Stripe session if one was created
+    if (stripeSessionId) {
+      try {
+        await stripe.checkout.sessions.expire(stripeSessionId);
+      } catch (expireError) {
+        console.error(
+          "Could not expire Stripe session:",
+          expireError
+        );
+      }
+    }
+
+    // Restore stock and cancel pending Stripe orders
+    try {
+      await rollbackStripeOrders(orderIds);
+    } catch (rollbackError) {
+      console.error("Stripe order rollback failed:", rollbackError);
+
+      throw new Error(
+        "Stripe checkout failed and automatic order rollback also failed. Please contact support."
+      );
+    }
+
+    throw error;
   }
 };
 
@@ -346,9 +525,7 @@ export const getCustomerOrdersService = async (
     throw new Error("Invalid customer ID");
   }
 
-  return getCustomerOrdersModel(
-    new ObjectId(customerId)
-  );
+  return getCustomerOrdersModel(new ObjectId(customerId));
 };
 
 // Get Single Customer Order
@@ -383,7 +560,5 @@ export const countCustomerOrdersService = async (
     throw new Error("Invalid customer ID");
   }
 
-  return countCustomerOrdersModel(
-    new ObjectId(customerId)
-  );
+  return countCustomerOrdersModel(new ObjectId(customerId));
 };

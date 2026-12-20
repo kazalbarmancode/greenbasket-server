@@ -7,6 +7,8 @@ import { connectDB } from "./config/database.js";
 import { initializeAuth } from "./config/auth.js";
 import { toNodeHandler } from "better-auth/node";
 
+import { stripeWebhook } from "./controllers/stripe-webhook.controller.js";
+
 import userRoutes from "./routes/user.routes.js";
 import productRoutes from "./routes/product.routes.js";
 import cartRoutes from "./routes/cart.route.js";
@@ -14,6 +16,7 @@ import categoryRoutes from "./routes/category.route.js";
 import storeRoutes from "./routes/store.routes.js";
 import orderRoutes from "./routes/order.route.js";
 import wishlistRoutes from "./routes/wishlist.route.js";
+import { checkStripeAccount } from "./config/stripe.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -24,10 +27,19 @@ const startServer = async () => {
     // Connect MongoDB
     await connectDB();
     console.log("MongoDB connected successfully!");
+    await checkStripeAccount();
 
     // Initialize Better Auth
     const auth = initializeAuth();
     console.log("Better Auth initialized!");
+
+    // Stripe Webhook
+    // IMPORTANT: Must be registered before express.json()
+    app.post(
+      "/api/orders/stripe/webhook",
+      express.raw({ type: "application/json" }),
+      stripeWebhook
+    );
 
     // Better Auth handler
     app.all("/api/auth/*splat", toNodeHandler(auth));
