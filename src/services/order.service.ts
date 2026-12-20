@@ -1,9 +1,7 @@
 
 import { ObjectId } from "mongodb";
 
-import {
-  getMongoSession,
-} from "../config/database.js";
+import { getMongoSession } from "../config/database.js";
 
 import {
   createOrderModel,
@@ -17,6 +15,7 @@ import {
 import {
   getCustomerCartModel,
   clearCustomerCartModel,
+  removeCartItemsByProductIdsModel,
 } from "../models/cart.model.js";
 
 import {
@@ -24,13 +23,8 @@ import {
   updateProductStockModel,
 } from "../models/product.model.js";
 
-import {
-  getStoreByIdModel,
-} from "../models/store.model.js";
+import { getStoreByIdModel } from "../models/store.model.js";
 
-const DELIVERY_CHARGE = 60;
-
-// Checkout Input
 export interface CheckoutInput {
   paymentMethod: "cod";
   shippingAddress: {
@@ -42,6 +36,8 @@ export interface CheckoutInput {
   };
 }
 
+const DELIVERY_CHARGE = 60;
+
 // Generate Order Number
 const generateOrderNumber = () => {
   return `GB-${Date.now()}-${Math.floor(
@@ -49,7 +45,7 @@ const generateOrderNumber = () => {
   )}`;
 };
 
-// Create Customer Order (COD Checkout)
+// Create Order
 export const createOrderService = async (
   customerId: string,
   input: CheckoutInput
@@ -58,10 +54,14 @@ export const createOrderService = async (
     throw new Error("Invalid customer ID");
   }
 
+  const customerObjectId = new ObjectId(customerId);
+
+  // Validate payment method
   if (input.paymentMethod !== "cod") {
-    throw new Error("Invalid payment method");
+    throw new Error("Currently only Cash on Delivery is available");
   }
 
+  // Validate shipping address
   const { fullName, phone, address, city, postalCode } =
     input.shippingAddress;
 
@@ -71,223 +71,268 @@ export const createOrderService = async (
     !address?.trim() ||
     !city?.trim()
   ) {
-    throw new Error("Please provide complete shipping information");
+    throw new Error("Please provide a complete shipping address");
   }
 
-  const customerObjectId = new ObjectId(customerId);
-  const session = getMongoSession();
+  // Get customer's cart
+  const initialCart = await getCustomerCartModel(customerObjectId);
 
-  let createdOrders: Order[] = [];
+  if (!initialCart || initialCart.items.length === 0) {
+    throw new Error("Your cart is empty");
+  }
+
+  // Validate quantities
+  for (const item of initialCart.items) {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw new Error("Invalid product quantity in cart");
+    }
+  }
+
+  // Find existing products
+  const initialProductIds = initialCart.items.map(
+    (item) => item.productId
+  );
+
+  const initialProducts = await getProductsByIdsModel(
+    initialProductIds
+  );
+
+  // Find deleted products
+  const existingProductIds = new Set(
+    initialProducts.map((product) => product._id!.toString())
+  );
+
+  const unavailableProductIds = initialCart.items
+    .filter(
+      (item) => !existingProductIds.has(item.productId.toString())
+    )
+    .map((item) => item.productId);
+
+  // Remove unavailable products from cart
+  if (unavailableProductIds.length > 0) {
+    await removeCartItemsByProductIdsModel(
+      customerObjectId,
+      unavailableProductIds
+    );
+  }
+
+  // Reload cart after cleanup
+  const updatedCart = await getCustomerCartModel(customerObjectId);
+
+  if (!updatedCart || updatedCart.items.length === 0) {
+    throw new Error(
+      "Your cart had unavailable products. Please add available products and try again."
+    );
+  }
+
+  const session = getMongoSession();
+  const orders: Order[] = [];
 
   try {
-    await session.withTransaction(async () => {
-      // Step 1: Get Customer Cart
-      const cart = await getCustomerCartModel(
-        customerObjectId,
-        session
-      );
+    session.startTransaction();
 
-      if (!cart || cart.items.length === 0) {
-        throw new Error("Your cart is empty");
-      }
+    // Get cart inside transaction
+    const cart = await getCustomerCartModel(
+      customerObjectId,
+      session
+    );
 
-      // Step 2: Validate Cart Quantities
-      for (const item of cart.items) {
-        if (
-          !Number.isInteger(item.quantity) ||
-          item.quantity <= 0
-        ) {
-          throw new Error("Invalid product quantity in cart");
-        }
-      }
-
-      // Step 3: Get All Products
-      const productIds = cart.items.map(
-        (item) => item.productId
-      );
-
-      const products = await getProductsByIdsModel(
-        productIds,
-        session
-      );
-
-      if (products.length !== cart.items.length) {
-        throw new Error(
-          "Some products in your cart are no longer available"
-        );
-      }
-
-      const productMap = new Map(
-        products.map((product) => [
-          product._id!.toString(),
-          product,
-        ])
-      );
-
-      // Step 4: Validate Products and Group By Store
-      const storeGroups = new Map<
-        string,
-        {
-          storeId: ObjectId;
-          items: OrderItem[];
-          subtotal: number;
-          discount: number;
-        }
-      >();
-
-      for (const cartItem of cart.items) {
-        const product = productMap.get(
-          cartItem.productId.toString()
-        );
-
-        if (!product) {
-          throw new Error("Product not found");
-        }
-
-        if (!product.isActive) {
-          throw new Error(
-            `${product.name} is currently unavailable`
-          );
-        }
-
-        if (product.stock < cartItem.quantity) {
-          throw new Error(
-            `Insufficient stock for ${product.name}`
-          );
-        }
-
-        const regularPrice = product.price;
-
-        const discountPrice =
-          product.discountPrice !== undefined &&
-          product.discountPrice !== null &&
-          product.discountPrice >= 0 &&
-          product.discountPrice < regularPrice
-            ? product.discountPrice
-            : regularPrice;
-
-        const itemSubtotal =
-          regularPrice * cartItem.quantity;
-
-        const itemDiscount =
-          (regularPrice - discountPrice) *
-          cartItem.quantity;
-
-        const item: OrderItem = {
-          productId: product._id!,
-          productName: product.name,
-          productImage: product.image,
-          quantity: cartItem.quantity,
-          price: discountPrice,
-          subtotal: discountPrice * cartItem.quantity,
-        };
-
-        const storeKey = product.storeId.toString();
-
-        if (!storeGroups.has(storeKey)) {
-          storeGroups.set(storeKey, {
-            storeId: product.storeId,
-            items: [],
-            subtotal: 0,
-            discount: 0,
-          });
-        }
-
-        const group = storeGroups.get(storeKey)!;
-
-        group.items.push(item);
-        group.subtotal += itemSubtotal;
-        group.discount += itemDiscount;
-      }
-
-      // Step 5: Validate Every Store
-      for (const group of storeGroups.values()) {
-        const store = await getStoreByIdModel(
-          group.storeId,
-          session
-        );
-
-        if (!store || !store.isActive) {
-          throw new Error(
-            "One of the stores in your cart is unavailable"
-          );
-        }
-      }
-
-      // Step 6: Create Separate Orders For Each Store
-      const orders: Order[] = [];
-
-      for (const group of storeGroups.values()) {
-        const totalAmount =
-          group.subtotal -
-          group.discount +
-          DELIVERY_CHARGE;
-
-        const order: Order = {
-          orderNumber: generateOrderNumber(),
-
-          customerId: customerObjectId,
-          storeId: group.storeId,
-
-          items: group.items,
-
-          subtotal: group.subtotal,
-          discount: group.discount,
-          deliveryCharge: DELIVERY_CHARGE,
-          totalAmount,
-
-          paymentMethod: "cod",
-          paymentStatus: "pending",
-          orderStatus: "pending",
-
-          shippingAddress: {
-            fullName: fullName.trim(),
-            phone: phone.trim(),
-            address: address.trim(),
-            city: city.trim(),
-            ...(postalCode?.trim()
-              ? { postalCode: postalCode.trim() }
-              : {}),
-          },
-
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-
-        await createOrderModel(order, session);
-
-        orders.push(order);
-      }
-
-      // Step 7: Reduce Product Stock
-      for (const cartItem of cart.items) {
-        const result = await updateProductStockModel(
-          cartItem.productId,
-          cartItem.quantity,
-          session
-        );
-
-        if (result.modifiedCount !== 1) {
-          throw new Error(
-            "Product stock changed. Please try checkout again."
-          );
-        }
-      }
-
-      // Step 8: Clear Cart After Successful Order Creation
-      await clearCustomerCartModel(
-        customerObjectId,
-        session
-      );
-
-      createdOrders = orders;
-    });
-
-    if (createdOrders.length === 0) {
-      throw new Error("Order creation failed");
+    if (!cart || cart.items.length === 0) {
+      throw new Error("Your cart is empty");
     }
 
-    return createdOrders;
+    // Get products
+    const productIds = cart.items.map(
+      (item) => item.productId
+    );
+
+    const products = await getProductsByIdsModel(
+      productIds,
+      session
+    );
+
+    if (products.length !== cart.items.length) {
+      throw new Error(
+        "Some products in your cart are no longer available"
+      );
+    }
+
+    // Map products by ID
+    const productMap = new Map(
+      products.map((product) => [
+        product._id!.toString(),
+        product,
+      ])
+    );
+
+    // Group cart items by store
+    const storeGroups = new Map<
+      string,
+      {
+        storeId: ObjectId;
+        items: OrderItem[];
+        subtotal: number;
+        discount: number;
+      }
+    >();
+
+    for (const cartItem of cart.items) {
+      const product = productMap.get(
+        cartItem.productId.toString()
+      );
+
+      if (!product) {
+        throw new Error("Product not found");
+      }
+
+      if (!product.isActive) {
+        throw new Error(
+          `${product.name} is currently unavailable`
+        );
+      }
+
+      if (product.stock < cartItem.quantity) {
+        throw new Error(
+          `Insufficient stock for ${product.name}. Available stock: ${product.stock}`
+        );
+      }
+
+      const originalPrice = product.price;
+
+      const sellingPrice =
+        product.discountPrice != null &&
+        product.discountPrice > 0 &&
+        product.discountPrice < product.price
+          ? product.discountPrice
+          : product.price;
+
+      const itemSubtotal =
+        originalPrice * cartItem.quantity;
+
+      const itemDiscount =
+        (originalPrice - sellingPrice) *
+        cartItem.quantity;
+
+      const orderItem: OrderItem = {
+        productId: product._id!,
+        productName: product.name,
+        productImage: product.image,
+        quantity: cartItem.quantity,
+        price: originalPrice,
+        subtotal: itemSubtotal,
+      };
+
+      const storeId = product.storeId;
+      const storeKey = storeId.toString();
+
+      if (!storeGroups.has(storeKey)) {
+        storeGroups.set(storeKey, {
+          storeId,
+          items: [],
+          subtotal: 0,
+          discount: 0,
+        });
+      }
+
+      const group = storeGroups.get(storeKey)!;
+
+      group.items.push(orderItem);
+      group.subtotal += itemSubtotal;
+      group.discount += itemDiscount;
+    }
+
+    // Create separate order for each store
+    for (const group of storeGroups.values()) {
+      const store = await getStoreByIdModel(
+        group.storeId,
+        session
+      );
+
+      if (!store || !store.isActive) {
+        throw new Error(
+          "One of the stores in your cart is unavailable"
+        );
+      }
+
+      const subtotal = group.subtotal;
+      const discount = group.discount;
+      const deliveryCharge = DELIVERY_CHARGE;
+
+      const totalAmount =
+        subtotal - discount + deliveryCharge;
+
+      const order: Order = {
+        orderNumber: generateOrderNumber(),
+
+        customerId: customerObjectId,
+        storeId: group.storeId,
+
+        items: group.items,
+
+        subtotal,
+        discount,
+        deliveryCharge,
+        totalAmount,
+
+        paymentMethod: "cod",
+        paymentStatus: "pending",
+
+        orderStatus: "pending",
+
+        shippingAddress: {
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+          city: city.trim(),
+          ...(postalCode?.trim()
+            ? { postalCode: postalCode.trim() }
+            : {}),
+        },
+
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      // Save order
+      const createdOrder = await createOrderModel(
+        order,
+        session
+      );
+
+      orders.push(createdOrder);
+
+      // Reduce product stock
+      for (const item of group.items) {
+        const stockResult = await updateProductStockModel(
+          item.productId,
+          item.quantity,
+          session
+        );
+
+        if (stockResult.modifiedCount !== 1) {
+          throw new Error(
+            `Could not update stock for ${item.productName}`
+          );
+        }
+      }
+    }
+
+    // Clear customer's cart
+    await clearCustomerCartModel(
+      customerObjectId,
+      session
+    );
+
+    // Commit transaction
+    await session.commitTransaction();
+
+    return orders;
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    throw error;
   } finally {
     await session.endSession();
   }
@@ -311,12 +356,11 @@ export const getCustomerOrderByIdService = async (
   orderId: string,
   customerId: string
 ) => {
-  if (!ObjectId.isValid(orderId)) {
-    throw new Error("Invalid order ID");
-  }
-
-  if (!ObjectId.isValid(customerId)) {
-    throw new Error("Invalid customer ID");
+  if (
+    !ObjectId.isValid(orderId) ||
+    !ObjectId.isValid(customerId)
+  ) {
+    throw new Error("Invalid order or customer ID");
   }
 
   const order = await getCustomerOrderByIdModel(
