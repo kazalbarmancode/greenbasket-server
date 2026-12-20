@@ -1,5 +1,6 @@
 
 import type { Request, Response } from "express";
+import { ZodError } from "zod";
 
 import {
   getAllStoresService,
@@ -9,6 +10,7 @@ import {
   createStoreService,
   updateStoreService,
   deactivateStoreService,
+  activateStoreService,
 } from "../services/store.service.js";
 
 // Get all stores (Admin)
@@ -61,9 +63,8 @@ export const getStoreByIdController = async (
   res: Response
 ) => {
   try {
-const store = await getStoreByIdService(
-  String(req.params.id)
-);
+    const store = await getStoreByIdService(String(req.params.id));
+
     return res.status(200).json({
       success: true,
       message: "Store fetched successfully.",
@@ -73,7 +74,10 @@ const store = await getStoreByIdService(
     const message =
       error instanceof Error ? error.message : "Failed to fetch store.";
 
-    return res.status(message === "Store not found." ? 404 : 400).json({
+    const status =
+      message === "Store not found." ? 404 : 400;
+
+    return res.status(status).json({
       success: false,
       message,
     });
@@ -82,7 +86,7 @@ const store = await getStoreByIdService(
 
 // Get store by manager
 export const getStoreByManagerController = async (
-  req: Request,
+  _req: Request,
   res: Response
 ) => {
   try {
@@ -99,7 +103,9 @@ export const getStoreByManagerController = async (
     return res.status(400).json({
       success: false,
       message:
-        error instanceof Error ? error.message : "Failed to fetch manager store.",
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch manager store.",
     });
   }
 };
@@ -118,10 +124,25 @@ export const createStoreController = async (
       data: store,
     });
   } catch (error) {
-    return res.status(400).json({
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        success: false,
+        message: "Store validation failed.",
+        errors: error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const message =
+      error instanceof Error ? error.message : "Failed to create store.";
+
+    const status = message.includes("already exists") ? 409 : 400;
+
+    return res.status(status).json({
       success: false,
-      message:
-        error instanceof Error ? error.message : "Failed to create store.",
+      message,
     });
   }
 };
@@ -132,20 +153,39 @@ export const updateStoreController = async (
   res: Response
 ) => {
   try {
-const store = await updateStoreService(
-  String(req.params.id),
-  req.body
-);
+    const store = await updateStoreService(
+      String(req.params.id),
+      req.body
+    );
+
     return res.status(200).json({
       success: true,
       message: "Store updated successfully.",
       data: store,
     });
   } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        success: false,
+        message: "Store validation failed.",
+        errors: error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
     const message =
       error instanceof Error ? error.message : "Failed to update store.";
 
-    return res.status(message === "Store not found." ? 404 : 400).json({
+    const status =
+      message === "Store not found."
+        ? 404
+        : message.includes("already exists")
+          ? 409
+          : 400;
+
+    return res.status(status).json({
       success: false,
       message,
     });
@@ -158,15 +198,51 @@ export const deactivateStoreController = async (
   res: Response
 ) => {
   try {
-const result = await deactivateStoreService(
-  String(req.params.id)
-);
+    const result = await deactivateStoreService(
+      String(req.params.id)
+    );
+
     return res.status(200).json(result);
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Failed to deactivate store.";
+      error instanceof Error
+        ? error.message
+        : "Failed to deactivate store.";
 
-    return res.status(message === "Store not found." ? 404 : 400).json({
+    const status =
+      message === "Store not found." ? 404 : 400;
+
+    return res.status(status).json({
+      success: false,
+      message,
+    });
+  }
+};
+// Activate Store
+export const activateStoreController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const result = await activateStoreService(
+      String(req.params.id)
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to activate store.";
+
+    const status =
+      message === "Store not found." ? 404 :
+      message === "Store is already active." ? 400 :
+      message === "Invalid store ID." ? 400 : 500;
+
+    return res.status(status).json({
       success: false,
       message,
     });

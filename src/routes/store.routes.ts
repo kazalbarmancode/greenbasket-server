@@ -9,6 +9,7 @@ import {
   createStoreController,
   updateStoreController,
   deactivateStoreController,
+  activateStoreController,
 } from "../controllers/store.controller.js";
 
 import { requireAuth } from "../middlewares/auth.middleware.js";
@@ -57,6 +58,12 @@ router.patch(
   requireAuth,
   requireRole("admin"),
   deactivateStoreController
+);
+router.patch(
+  "/:id/activate",
+  requireAuth,
+  requireRole("admin"),
+  activateStoreController
 );
 
 // Get store by ID

@@ -1,5 +1,5 @@
 
-import { MongoClient, Db } from "mongodb";
+import { MongoClient, Db, ClientSession } from "mongodb";
 
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.DB_NAME || "greenbasket";
@@ -34,4 +34,9 @@ export const getDB = (): Db => {
   }
 
   return database;
+};
+
+// Start MongoDB transaction session
+export const getMongoSession = (): ClientSession => {
+  return client.startSession();
 };

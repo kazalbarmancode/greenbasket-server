@@ -1,5 +1,5 @@
 
-import { ObjectId } from "mongodb";
+import { ObjectId, type ClientSession } from "mongodb";
 import { getDB } from "../config/database.js";
 
 const COLLECTION = "carts";
@@ -20,13 +20,17 @@ export interface Cart {
 
 // Get Customer Cart
 export const getCustomerCartModel = async (
-  customerId: ObjectId
+  customerId: ObjectId,
+  session?: ClientSession
 ) => {
   const db = getDB();
 
-  return db.collection<Cart>(COLLECTION).findOne({
-    customerId,
-  });
+  return db.collection<Cart>(COLLECTION).findOne(
+    { customerId },
+    {
+      ...(session ? { session } : {}),
+    }
+  );
 };
 
 // Create Customer Cart
@@ -124,8 +128,6 @@ export const removeProductFromCartModel = async (
 export const countCartItemsModel = async (
   customerId: ObjectId
 ) => {
-  const db = getDB();
-
   const cart = await getCustomerCartModel(customerId);
 
   return (
@@ -160,7 +162,8 @@ export const updateCartItemQuantityModel = async (
 
 // Clear Customer Cart After Successful Checkout
 export const clearCustomerCartModel = async (
-  customerId: ObjectId
+  customerId: ObjectId,
+  session?: ClientSession
 ) => {
   const db = getDB();
 
@@ -171,6 +174,9 @@ export const clearCustomerCartModel = async (
         items: [],
         updatedAt: new Date(),
       },
+    },
+    {
+      ...(session ? { session } : {}),
     }
   );
 };

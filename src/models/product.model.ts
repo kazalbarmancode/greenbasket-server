@@ -1,5 +1,5 @@
 
-import { ObjectId } from "mongodb";
+import { ClientSession, ObjectId } from "mongodb";
 
 import { getDB } from "../config/database.js";
 import type { Product } from "../types/product.js";
@@ -61,6 +61,12 @@ export const getFeaturedProductsModel = async () => {
         },
       },
       {
+        $match: {
+          "store.isActive": true,
+        },
+      },
+
+      {
         $unwind: {
           path: "$category",
           preserveNullAndEmptyArrays: true,
@@ -96,9 +102,7 @@ export const getFeaturedProductsModel = async () => {
       },
     ])
     .toArray();
-};
-
-// Get All Products with Server-side Pagination
+};// Get All Products
 export const getAllProductsModel = async (
   params: GetAllProductsParams
 ) => {
@@ -153,6 +157,19 @@ export const getAllProductsModel = async (
         preserveNullAndEmptyArrays: true,
       },
     },
+
+    // Public users can only see products from active stores.
+    // Admin can see products from inactive stores too.
+    ...(includeInactive
+      ? []
+      : [
+          {
+            $match: {
+              "store.isActive": true,
+            },
+          },
+        ]),
+
     {
       $unwind: {
         path: "$category",
@@ -163,6 +180,7 @@ export const getAllProductsModel = async (
 
   const match: Record<string, any> = {};
 
+  // Search
   if (search?.trim()) {
     const safeSearch = search
       .trim()
@@ -183,6 +201,7 @@ export const getAllProductsModel = async (
     ];
   }
 
+  // Category filter
   if (category && category !== "all") {
     const safeCategory = category.replace(
       /[.*+?^${}()|[\]\\]/g,
@@ -195,6 +214,7 @@ export const getAllProductsModel = async (
     };
   }
 
+  // Price filter
   if (minPrice !== undefined || maxPrice !== undefined) {
     match.price = {};
 
@@ -207,6 +227,7 @@ export const getAllProductsModel = async (
     }
   }
 
+  // Stock filter
   if (inStockOnly) {
     match.stock = {
       $gt: 0,
@@ -219,6 +240,7 @@ export const getAllProductsModel = async (
     });
   }
 
+  // Calculate effective price
   pipeline.push({
     $addFields: {
       effectivePrice: {
@@ -227,6 +249,7 @@ export const getAllProductsModel = async (
     },
   });
 
+  // Sorting
   let sort: Record<string, 1 | -1> = {
     createdAt: -1,
   };
@@ -250,6 +273,7 @@ export const getAllProductsModel = async (
       break;
   }
 
+  // Pagination and total count
   pipeline.push({
     $facet: {
       products: [
@@ -296,7 +320,6 @@ export const getAllProductsModel = async (
     total,
   };
 };
-
 // Get Product Details By Slug
 export const getProductBySlugModel = async (slug: string) => {
   const db = getDB();
@@ -332,6 +355,14 @@ export const getProductBySlugModel = async (slug: string) => {
           preserveNullAndEmptyArrays: true,
         },
       },
+
+      // Only show products from active stores
+      {
+        $match: {
+          "store.isActive": true,
+        },
+      },
+
       {
         $unwind: {
           path: "$category",
@@ -364,7 +395,6 @@ export const getProductBySlugModel = async (slug: string) => {
 
   return products[0] ?? null;
 };
-
 // Get Product By ID (Admin)
 export const getProductByIdModel = async (
   productId: ObjectId
@@ -392,6 +422,86 @@ export const updateProductModel = async (
         ...updateData,
         updatedAt: new Date(),
       },
+    }
+  );
+};
+// Get Products By Store ID (Store Manager)
+export const getProductsByStoreModel = async (
+  storeId: ObjectId,
+  includeInactive = true
+) => {
+  const db = getDB();
+
+  const filter: Record<string, unknown> = {
+    storeId,
+  };
+
+  if (!includeInactive) {
+    filter.isActive = true;
+  }
+
+  return db
+    .collection<Product>(COLLECTION)
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+// Get Product By ID And Store ID (Store Manager)
+export const getProductByStoreModel = async (
+  productId: ObjectId,
+  storeId: ObjectId
+) => {
+  const db = getDB();
+
+  return db.collection<Product>(COLLECTION).findOne({
+    _id: productId,
+    storeId,
+  });
+};
+export const getProductsByIdsModel = async (
+  productIds: ObjectId[],
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db
+    .collection<Product>(COLLECTION)
+    .find(
+      {
+        _id: { $in: productIds },
+      },
+      {
+        ...(session ? { session } : {}),
+      }
+    )
+    .toArray();
+};
+
+// Update Product Stock (Checkout)
+export const updateProductStockModel = async (
+  productId: ObjectId,
+  quantity: number,
+  session?: ClientSession
+) => {
+  const db = getDB();
+
+  return db.collection<Product>(COLLECTION).updateOne(
+    {
+      _id: productId,
+      isActive: true,
+      stock: { $gte: quantity },
+    },
+    {
+      $inc: {
+        stock: -quantity,
+      },
+      $set: {
+        updatedAt: new Date(),
+      },
+    },
+    {
+      ...(session ? { session } : {}),
     }
   );
 };

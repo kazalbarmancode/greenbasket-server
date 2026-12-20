@@ -1,5 +1,5 @@
 
-import { ObjectId } from "mongodb";
+import { ClientSession, ObjectId } from "mongodb";
 import { getDB } from "../config/database.js";
 import type { Store } from "../types/store.js";
 
@@ -31,26 +31,30 @@ export const getActiveStoresModel = async () => {
     .sort({ createdAt: -1 })
     .toArray();
 };
-
 // Get Store By ID
-export const getStoreByIdModel = async (storeId: ObjectId) => {
+export const getStoreByIdModel = async (
+  storeId: ObjectId,
+  session?: ClientSession
+) => {
   const db = getDB();
 
-  return db.collection<Store>(COLLECTION).findOne({
-    _id: storeId,
-  });
+  return db.collection<Store>(COLLECTION).findOne(
+    {
+      _id: storeId,
+    },
+    {
+      ...(session ? { session } : {}),
+    }
+  );
 };
-
 // Get Store By Manager
 export const getStoreByManagerModel = async (managerId: string) => {
   const db = getDB();
 
   return db.collection<Store>(COLLECTION).findOne({
     managerId,
-    isActive: true,
   });
 };
-
 // Update Store
 export const updateStoreModel = async (
   storeId: ObjectId,
@@ -82,4 +86,18 @@ export const deactivateStoreModel = async (storeId: ObjectId) => {
       },
     }
   );
+};
+// Activate store
+export const activateStoreModel = async (storeId: ObjectId) => {
+  return getDB()
+    .collection<Store>(COLLECTION)
+    .updateOne(
+      { _id: storeId },
+      {
+        $set: {
+          isActive: true,
+          updatedAt: new Date(),
+        },
+      }
+    );
 };

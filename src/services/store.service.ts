@@ -9,6 +9,7 @@ import {
   getStoreByManagerModel,
   updateStoreModel,
   deactivateStoreModel,
+  activateStoreModel,
 } from "../models/store.model.js";
 
 import { getDB } from "../config/database.js";
@@ -246,5 +247,34 @@ export const deactivateStoreService = async (storeId: string) => {
   return {
     success: true,
     message: "Store deactivated successfully.",
+  };
+};
+// Activate store
+export const activateStoreService = async (storeId: string) => {
+  if (!ObjectId.isValid(storeId)) {
+    throw new Error("Invalid store ID.");
+  }
+
+  const objectId = new ObjectId(storeId);
+
+  const existingStore = await getStoreByIdModel(objectId);
+
+  if (!existingStore) {
+    throw new Error("Store not found.");
+  }
+
+  if (existingStore.isActive) {
+    throw new Error("Store is already active.");
+  }
+
+  const result = await activateStoreModel(objectId);
+
+  if (!result.matchedCount) {
+    throw new Error("Store not found.");
+  }
+
+  return {
+    success: true,
+    message: "Store activated successfully.",
   };
 };

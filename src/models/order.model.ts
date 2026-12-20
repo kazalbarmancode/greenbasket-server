@@ -1,5 +1,5 @@
 
-import { ObjectId } from "mongodb";
+import { ObjectId, type ClientSession } from "mongodb";
 import { getDB } from "../config/database.js";
 
 const COLLECTION = "orders";
@@ -47,7 +47,6 @@ export interface Order {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
 
-  // Stripe payment information
   stripeSessionId?: string;
   paymentIntentId?: string;
 
@@ -65,13 +64,18 @@ export interface Order {
   updatedAt: Date;
 }
 
-// Create Order
-export const createOrderModel = async (orderData: Order) => {
+// Create Order (supports MongoDB transaction)
+export const createOrderModel = async (
+  orderData: Order,
+  session?: ClientSession
+) => {
   const db = getDB();
 
   const result = await db
     .collection<Order>(COLLECTION)
-    .insertOne(orderData);
+    .insertOne(orderData, {
+      ...(session ? { session } : {}),
+    });
 
   return {
     ...orderData,
@@ -115,6 +119,8 @@ export const countCustomerOrdersModel = async (
     .collection<Order>(COLLECTION)
     .countDocuments({ customerId });
 };
+
+// Update Stripe Session ID
 export const updateOrderStripeSessionModel = async (
   orderId: ObjectId,
   stripeSessionId: string
@@ -132,7 +138,7 @@ export const updateOrderStripeSessionModel = async (
   );
 };
 
-// Update Order After Stripe Payment
+// Update all Orders belonging to a Stripe Checkout Session
 export const updateOrderPaymentModel = async (
   stripeSessionId: string,
   paymentStatus: PaymentStatus,
@@ -140,7 +146,7 @@ export const updateOrderPaymentModel = async (
 ) => {
   const db = getDB();
 
-  return db.collection<Order>(COLLECTION).updateOne(
+  return db.collection<Order>(COLLECTION).updateMany(
     {
       stripeSessionId,
       paymentStatus: "pending",
@@ -151,6 +157,9 @@ export const updateOrderPaymentModel = async (
         ...(paymentIntentId ? { paymentIntentId } : {}),
         ...(paymentStatus === "paid"
           ? { orderStatus: "confirmed" as OrderStatus }
+          : {}),
+        ...(paymentStatus === "failed"
+          ? { orderStatus: "cancelled" as OrderStatus }
           : {}),
         updatedAt: new Date(),
       },

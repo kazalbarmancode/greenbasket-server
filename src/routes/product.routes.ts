@@ -1,5 +1,6 @@
 
 import { Router } from "express";
+
 import {
   createProduct,
   getFeaturedProducts,
@@ -9,17 +10,21 @@ import {
   updateProduct,
   updateProductStatus,
   updateProductFeatured,
+  getManagerProducts,
+  createManagerProduct,
+  updateManagerProduct,
 } from "../controllers/product.controller.js";
+
 import { requireAuth } from "../middlewares/auth.middleware.js";
 import { requireRole } from "../middlewares/role.middleware.js";
 
 const router = Router();
 
+// Public Routes
 router.get("/featured", getFeaturedProducts);
 router.get("/", getAllProducts);
 
-router.get("/slug/:slug", requireAuth, getProductBySlug);
-
+// Admin Routes
 router.get(
   "/admin/all",
   requireAuth,
@@ -44,5 +49,30 @@ router.patch(
   requireRole("admin"),
   updateProductFeatured
 );
+
+// Store Manager Routes
+router.get(
+  "/manager/my-store",
+  requireAuth,
+  requireRole("store_manager"),
+  getManagerProducts
+);
+
+router.post(
+  "/manager",
+  requireAuth,
+  requireRole("store_manager"),
+  createManagerProduct
+);
+
+router.patch(
+  "/manager/:id",
+  requireAuth,
+  requireRole("store_manager"),
+  updateManagerProduct
+);
+
+// Product Details
+router.get("/slug/:slug", requireAuth, getProductBySlug);
 
 export default router;
