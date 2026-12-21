@@ -1,7 +1,9 @@
+
 import { Router } from "express";
 
-import { requireAuth } from "../middlewares/auth.middleware.js";
+import { requireJWT } from "../middlewares/jwt.middleware.js";
 import { requireAdmin } from "../middlewares/admin.middleware.js";
+import { requireRole } from "../middlewares/role.middleware.js";
 
 import {
   createOrder,
@@ -13,40 +15,75 @@ import {
   getAllPayments,
   updateManagerOrderStatus,
   getManagerOrders,
+  getManagerSales,
 } from "../controllers/order.controller.js";
 
 const router = Router();
 
-// All routes require authentication
-router.use(requireAuth);
+// All order routes require JWT authentication
+router.use(requireJWT);
 
 // Customer routes
-router.post("/checkout", createOrder);
-router.get("/my-orders", getMyOrders);
-router.get("/my-orders/count", getMyOrderCount);
-router.get("/my-orders/:orderId", getMyOrderById);
+router.post(
+  "/checkout",
+  requireRole("customer"),
+  createOrder
+);
+
+router.get(
+  "/my-orders",
+  requireRole("customer"),
+  getMyOrders
+);
+
+router.get(
+  "/my-orders/count",
+  requireRole("customer"),
+  getMyOrderCount
+);
+
+router.get(
+  "/my-orders/:orderId",
+  requireRole("customer"),
+  getMyOrderById
+);
 
 // Admin routes
-router.get("/admin/all", requireAdmin, getAllOrders);
+router.get(
+  "/admin/all",
+  requireAdmin,
+  getAllOrders
+);
+
 router.patch(
   "/admin/:orderId/status",
   requireAdmin,
   updateOrderStatus
 );
-// Store Manager routes
-router.get(
-  "/manager/my-orders",
-  getManagerOrders
-);
 
-router.patch(
-  "/manager/:orderId/status",
-  updateManagerOrderStatus
-);
-// Admin Payment History
 router.get(
   "/admin/payments",
   requireAdmin,
   getAllPayments
 );
+
+// Store Manager routes
+router.get(
+  "/manager/my-orders",
+  requireRole("store_manager"),
+  getManagerOrders
+);
+
+router.patch(
+  "/manager/:orderId/status",
+  requireRole("store_manager"),
+  updateManagerOrderStatus
+);
+
+router.get(
+  "/manager/sales",
+  requireRole("store_manager"),
+  getManagerSales
+);
+
 export default router;

@@ -17,6 +17,7 @@ import storeRoutes from "./routes/store.routes.js";
 import orderRoutes from "./routes/order.route.js";
 import wishlistRoutes from "./routes/wishlist.route.js";
 import { checkStripeAccount } from "./config/stripe.js";
+import tokenRoutes from "./routes/token.routes.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -56,6 +57,7 @@ const startServer = async () => {
     app.use("/api/categories", categoryRoutes);
     app.use("/api/stores", storeRoutes);
     app.use("/api/wishlist", wishlistRoutes);
+    app.use("/api/token", tokenRoutes);
 
     // Health check
     app.get("/health", (_req, res) => {

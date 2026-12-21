@@ -653,6 +653,7 @@ export const updateManagerOrderStatusService = async (
     throw new Error("Order not found in your store");
   }
 
+  // Allowed status transitions
   const transitions: Record<string, OrderStatus> = {
     pending: "confirmed",
     confirmed: "processing",
@@ -671,12 +672,23 @@ export const updateManagerOrderStatusService = async (
     );
   }
 
+  // Update order status and COD payment status
   const result = await updateManagerOrderStatusModel(
     orderObjectId,
     store._id,
     order.orderStatus,
     expectedNextStatus
   );
+
+  console.log("ORDER PAYMENT DEBUG:", {
+    orderNumber: order.orderNumber,
+    oldStatus: order.orderStatus,
+    newStatus: expectedNextStatus,
+    paymentMethod: order.paymentMethod,
+    oldPaymentStatus: order.paymentStatus,
+    matchedCount: result.matchedCount,
+    modifiedCount: result.modifiedCount,
+  });
 
   if (result.modifiedCount !== 1) {
     throw new Error(
@@ -925,4 +937,95 @@ export const cancelOrderService = async (
   } finally {
     await session.endSession();
   }
+};
+
+export const getManagerSalesService = async (
+  managerId: string
+) => {
+  if (!managerId) {
+    throw new Error("Manager ID is required");
+  }
+
+  const store = await getStoreByManagerModel(managerId);
+
+  if (!store || !store._id) {
+    throw new Error("No store is assigned to this manager");
+  }
+
+  if (!store.isActive) {
+    throw new Error("Your store is currently inactive");
+  }
+
+  const orders = await getManagerOrdersModel(store._id);
+
+  // Completed sales:
+  // COD: delivered orders
+  // Stripe: paid orders that are not cancelled
+  const completedSales = orders.filter(
+    (order) =>
+      order.orderStatus === "delivered" &&
+      (
+        order.paymentMethod === "cod" ||
+        order.paymentStatus === "paid"
+      )
+  );
+
+  const totalRevenue = completedSales.reduce(
+    (total, order) => total + order.totalAmount,
+    0
+  );
+
+  const totalDiscount = completedSales.reduce(
+    (total, order) => total + order.discount,
+    0
+  );
+
+  const pendingOrders = orders.filter(
+    (order) =>
+      order.orderStatus === "pending"
+  ).length;
+
+  const processingOrders = orders.filter(
+    (order) =>
+      ["confirmed", "processing", "shipped", "out_for_delivery"]
+        .includes(order.orderStatus)
+  ).length;
+
+  const deliveredOrders = completedSales.length;
+
+  // Last 7 days sales
+  const today = new Date();
+  const dailySales = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+
+    const dateKey = date.toISOString().slice(0, 10);
+
+    const dayOrders = completedSales.filter(
+      (order) =>
+        order.createdAt.toISOString().slice(0, 10) === dateKey
+    );
+
+    return {
+      date: dateKey,
+      revenue: dayOrders.reduce(
+        (total, order) => total + order.totalAmount,
+        0
+      ),
+      orders: dayOrders.length,
+    };
+  });
+
+  return {
+    summary: {
+      totalOrders: orders.length,
+      totalRevenue,
+      totalDiscount,
+      pendingOrders,
+      processingOrders,
+      deliveredOrders,
+    },
+    dailySales,
+    recentOrders: orders.slice(0, 5),
+  };
 };

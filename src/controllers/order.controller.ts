@@ -11,6 +11,7 @@ import {
   getAllPaymentsService,
   updateManagerOrderStatusService,
   getManagerOrdersService,
+  getManagerSalesService,
 } from "../services/order.service.js";
 
 // Get Logged-in Customer's Orders
@@ -361,6 +362,31 @@ export const updateManagerOrderStatus: RequestHandler = async (
         error instanceof Error
           ? error.message
           : "Failed to update order status",
+    });
+  }
+};
+
+export const getManagerSales: RequestHandler = async (
+  _req,
+  res
+) => {
+  try {
+    const managerId = res.locals.user.id;
+
+    const sales = await getManagerSalesService(managerId);
+
+    res.status(200).json({
+      success: true,
+      message: "Store sales report fetched successfully",
+      data: sales,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch sales report",
     });
   }
 };

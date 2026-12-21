@@ -434,6 +434,8 @@ export const updateManagerOrderStatusModel = async (
 ) => {
   const db = getDB();
 
+  const now = new Date();
+
   return db.collection<Order>(COLLECTION).updateOne(
     {
       _id: orderId,
@@ -452,7 +454,13 @@ export const updateManagerOrderStatusModel = async (
     {
       $set: {
         orderStatus: newStatus,
-        updatedAt: new Date(),
+        ...(newStatus === "delivered"
+          ? {
+              paymentStatus: "paid" as PaymentStatus,
+              paidAt: now,
+            }
+          : {}),
+        updatedAt: now,
       },
     }
   );
