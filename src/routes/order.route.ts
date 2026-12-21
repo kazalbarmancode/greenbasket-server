@@ -11,6 +11,8 @@ import {
   getAllOrders,
   updateOrderStatus,
   getAllPayments,
+  updateManagerOrderStatus,
+  getManagerOrders,
 } from "../controllers/order.controller.js";
 
 const router = Router();
@@ -30,6 +32,16 @@ router.patch(
   "/admin/:orderId/status",
   requireAdmin,
   updateOrderStatus
+);
+// Store Manager routes
+router.get(
+  "/manager/my-orders",
+  getManagerOrders
+);
+
+router.patch(
+  "/manager/:orderId/status",
+  updateManagerOrderStatus
 );
 // Admin Payment History
 router.get(

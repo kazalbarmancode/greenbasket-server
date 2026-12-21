@@ -1,4 +1,3 @@
-
 import type { Request, Response } from "express";
 import { ObjectId } from "mongodb";
 
@@ -13,6 +12,8 @@ import {
   updateManagerProductService,
   createManagerProductService,
   getManagerProductsService,
+  updateManagerProductStatusService,
+  updateManagerProductStockService,
 } from "../services/product.service.js";
 
 import type { Product } from "../types/product.js";
@@ -153,10 +154,7 @@ export const createProduct = async (req: Request, res: Response) => {
 };
 
 // Get Featured Products
-export const getFeaturedProducts = async (
-  _req: Request,
-  res: Response
-) => {
+export const getFeaturedProducts = async (_req: Request, res: Response) => {
   try {
     const products = await getFeaturedProductsService();
 
@@ -179,51 +177,36 @@ export const getFeaturedProducts = async (
 const getProducts = async (
   req: Request,
   res: Response,
-  includeInactive: boolean
+  includeInactive: boolean,
 ) => {
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
 
-    const limit = Math.min(
-      100,
-      Math.max(1, Number(req.query.limit) || 8)
-    );
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 8));
 
     const search =
-      typeof req.query.search === "string"
-        ? req.query.search
-        : undefined;
+      typeof req.query.search === "string" ? req.query.search : undefined;
 
     const category =
-      typeof req.query.category === "string"
-        ? req.query.category
-        : undefined;
+      typeof req.query.category === "string" ? req.query.category : undefined;
 
     const minPrice =
-      req.query.minPrice !== undefined
-        ? Number(req.query.minPrice)
-        : undefined;
+      req.query.minPrice !== undefined ? Number(req.query.minPrice) : undefined;
 
     const maxPrice =
-      req.query.maxPrice !== undefined
-        ? Number(req.query.maxPrice)
-        : undefined;
+      req.query.maxPrice !== undefined ? Number(req.query.maxPrice) : undefined;
 
     const inStockOnly = req.query.inStockOnly === "true";
 
     const sortBy =
-      typeof req.query.sortBy === "string"
-        ? req.query.sortBy
-        : "newest";
+      typeof req.query.sortBy === "string" ? req.query.sortBy : "newest";
 
     if (
       (minPrice !== undefined &&
         (!Number.isFinite(minPrice) || minPrice < 0)) ||
       (maxPrice !== undefined &&
         (!Number.isFinite(maxPrice) || maxPrice < 0)) ||
-      (minPrice !== undefined &&
-        maxPrice !== undefined &&
-        minPrice > maxPrice)
+      (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice)
     ) {
       return res.status(400).json({
         success: false,
@@ -260,26 +243,17 @@ const getProducts = async (
 };
 
 // Public: Get Active Products Only
-export const getAllProducts = async (
-  req: Request,
-  res: Response
-) => {
+export const getAllProducts = async (req: Request, res: Response) => {
   return getProducts(req, res, false);
 };
 
 // Admin: Get All Products Including Inactive
-export const getAllProductsForAdmin = async (
-  req: Request,
-  res: Response
-) => {
+export const getAllProductsForAdmin = async (req: Request, res: Response) => {
   return getProducts(req, res, true);
 };
 
 // Update Product Information (Admin)
-export const updateProduct = async (
-  req: Request,
-  res: Response
-) => {
+export const updateProduct = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
 
@@ -353,10 +327,7 @@ export const updateProduct = async (
     }
 
     if (body.storeId !== undefined) {
-      if (
-        typeof body.storeId !== "string" ||
-        !ObjectId.isValid(body.storeId)
-      ) {
+      if (typeof body.storeId !== "string" || !ObjectId.isValid(body.storeId)) {
         return res.status(400).json({
           success: false,
           message: "Invalid store ID",
@@ -478,10 +449,7 @@ export const updateProduct = async (
 };
 
 // Activate / Deactivate Product (Admin)
-export const updateProductStatus = async (
-  req: Request,
-  res: Response
-) => {
+export const updateProductStatus = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
     const { isActive } = req.body;
@@ -513,18 +481,17 @@ export const updateProductStatus = async (
     const message =
       error instanceof Error ? error.message : "Something went wrong";
 
-    return res.status(message.toLowerCase().includes("not found") ? 404 : 400).json({
-      success: false,
-      message,
-    });
+    return res
+      .status(message.toLowerCase().includes("not found") ? 404 : 400)
+      .json({
+        success: false,
+        message,
+      });
   }
 };
 
 // Enable / Disable Featured Product (Admin)
-export const updateProductFeatured = async (
-  req: Request,
-  res: Response
-) => {
+export const updateProductFeatured = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
     const { isFeatured } = req.body;
@@ -556,18 +523,17 @@ export const updateProductFeatured = async (
     const message =
       error instanceof Error ? error.message : "Something went wrong";
 
-    return res.status(message.toLowerCase().includes("not found") ? 404 : 400).json({
-      success: false,
-      message,
-    });
+    return res
+      .status(message.toLowerCase().includes("not found") ? 404 : 400)
+      .json({
+        success: false,
+        message,
+      });
   }
 };
 
 // Get Product Details By Slug
-export const getProductBySlug = async (
-  req: Request,
-  res: Response
-) => {
+export const getProductBySlug = async (req: Request, res: Response) => {
   try {
     const { slug } = req.params;
 
@@ -606,10 +572,7 @@ export const getProductBySlug = async (
 };
 
 // Get Manager's Own Store Products
-export const getManagerProducts = async (
-  _req: Request,
-  res: Response
-) => {
+export const getManagerProducts = async (_req: Request, res: Response) => {
   try {
     const managerId = res.locals.user.id;
     const store = await getStoreByManagerModel(managerId);
@@ -640,10 +603,7 @@ export const getManagerProducts = async (
 };
 
 // Create Product By Store Manager
-export const createManagerProduct = async (
-  req: Request,
-  res: Response
-) => {
+export const createManagerProduct = async (req: Request, res: Response) => {
   try {
     const managerId = res.locals.user.id;
 
@@ -658,26 +618,75 @@ export const createManagerProduct = async (
       unit,
       stock,
     } = req.body;
+    // Validate product name
+    if (typeof name !== "string" || name.trim().length < 2) {
+      return res.status(400).json({
+        success: false,
+        message: "Product name must be at least 2 characters",
+      });
+    }
 
+    // Validate slug
     if (
-      typeof name !== "string" ||
-      name.trim().length < 2 ||
       typeof slug !== "string" ||
-      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim()) ||
-      typeof description !== "string" ||
-      description.trim().length < 5 ||
-      typeof image !== "string" ||
-      !image.trim() ||
-      typeof categoryId !== "string" ||
-      !ObjectId.isValid(categoryId) ||
-      typeof unit !== "string" ||
-      !unit.trim() ||
-      price === undefined ||
-      stock === undefined
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim())
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid or missing product information",
+        message:
+          "Invalid product slug. Use lowercase letters, numbers and hyphens.",
+      });
+    }
+
+    // Validate description
+    if (typeof description !== "string" || description.trim().length < 5) {
+      return res.status(400).json({
+        success: false,
+        message: "Product description must be at least 5 characters",
+      });
+    }
+
+    // Validate image
+    if (
+      typeof image !== "string" ||
+      !image.trim() ||
+      !/^https?:\/\//i.test(image.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please upload a valid product image",
+      });
+    }
+
+    // Validate category
+    if (typeof categoryId !== "string" || !ObjectId.isValid(categoryId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid category",
+      });
+    }
+
+    // Validate unit
+    if (typeof unit !== "string" || !unit.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Product unit is required",
+      });
+    }
+
+    // Validate price
+    if (price === undefined || price === null || price === "") {
+      return res.status(400).json({
+        success: false,
+        message: "Product price is required",
+      });
+    }
+
+    // Validate stock
+    if (stock === undefined || stock === null || stock === "") {
+      return res.status(400).json({
+        success: false,
+        message: "Product stock is required",
       });
     }
 
@@ -722,10 +731,7 @@ export const createManagerProduct = async (
       updatedAt: new Date(),
     };
 
-    const result = await createManagerProductService(
-      managerId,
-      productData
-    );
+    const result = await createManagerProductService(managerId, productData);
 
     return res.status(201).json({
       success: true,
@@ -749,10 +755,7 @@ export const createManagerProduct = async (
 };
 
 // Update Product By Store Manager
-export const updateManagerProduct = async (
-  req: Request,
-  res: Response
-) => {
+export const updateManagerProduct = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
 
@@ -766,11 +769,7 @@ export const updateManagerProduct = async (
     const managerId = res.locals.user.id;
     const body = req.body as Record<string, unknown>;
 
-    if (
-      !body ||
-      typeof body !== "object" ||
-      Array.isArray(body)
-    ) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return res.status(400).json({
         success: false,
         message: "Invalid request body",
@@ -799,7 +798,7 @@ export const updateManagerProduct = async (
     ];
 
     const unknownFields = Object.keys(body).filter(
-      (field) => !allowedFields.includes(field)
+      (field) => !allowedFields.includes(field),
     );
 
     if (unknownFields.length > 0) {
@@ -812,10 +811,7 @@ export const updateManagerProduct = async (
     const updateData: Partial<Product> = {};
 
     if (body.name !== undefined) {
-      if (
-        typeof body.name !== "string" ||
-        body.name.trim().length < 2
-      ) {
+      if (typeof body.name !== "string" || body.name.trim().length < 2) {
         return res.status(400).json({
           success: false,
           message: "Product name must be at least 2 characters",
@@ -930,15 +926,126 @@ export const updateManagerProduct = async (
       });
     }
 
-    const result = await updateManagerProductService(
-      managerId,
-      id,
-      updateData
-    );
+    const result = await updateManagerProductService(managerId, id, updateData);
 
     return res.status(200).json({
       success: true,
       message: "Product updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    const status = message.toLowerCase().includes("not found")
+      ? 404
+      : message.toLowerCase().includes("inactive") ||
+          message.toLowerCase().includes("assigned store")
+        ? 403
+        : 400;
+
+    return res.status(status).json({
+      success: false,
+      message,
+    });
+  }
+};
+// Update Product Stock By Store Manager
+export const updateManagerProductStock = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const id = req.params.id;
+    const managerId = res.locals.user.id;
+    const { stock } = req.body;
+
+    if (typeof id !== "string" || !ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const productStock = Number(stock);
+
+    if (
+      stock === undefined ||
+      stock === null ||
+      stock === "" ||
+      !Number.isInteger(productStock) ||
+      productStock < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Stock must be a valid non-negative integer",
+      });
+    }
+
+    const result = await updateManagerProductStockService(
+      managerId,
+      id,
+      productStock,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Product stock updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Something went wrong";
+
+    const status = message.toLowerCase().includes("not found")
+      ? 404
+      : message.toLowerCase().includes("inactive") ||
+          message.toLowerCase().includes("assigned store")
+        ? 403
+        : 400;
+
+    return res.status(status).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+// Activate / Deactivate Product By Store Manager
+export const updateManagerProductStatus = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const id = req.params.id;
+    const managerId = res.locals.user.id;
+    const { isActive } = req.body;
+
+    if (typeof id !== "string" || !ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "isActive must be true or false",
+      });
+    }
+
+    const result = await updateManagerProductStatusService(
+      managerId,
+      id,
+      isActive,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: isActive
+        ? "Product activated successfully"
+        : "Product deactivated successfully",
       data: result,
     });
   } catch (error) {

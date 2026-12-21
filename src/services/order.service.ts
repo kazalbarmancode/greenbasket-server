@@ -16,9 +16,15 @@ import {
   type OrderItem,
   type PaymentStatus,
   type PaymentMethod,
+    type OrderStatus,
+
   updateOrderStatusModel,
   getAllOrdersModel,
   getAllPaymentsModel,
+  getOrderByIdModel,
+cancelOrderModel,
+updateManagerOrderStatusModel,
+getManagerOrdersModel,
 } from "../models/order.model.js";
 
 import {
@@ -33,7 +39,7 @@ import {
   restoreProductStockModel,
 } from "../models/product.model.js";
 
-import { getStoreByIdModel } from "../models/store.model.js";
+import { getStoreByIdModel, getStoreByManagerModel } from "../models/store.model.js";
 
 export interface CheckoutInput {
   paymentMethod: "cod" | "stripe";
@@ -589,8 +595,98 @@ export const getAllOrdersService = async (
     status ? (status as Order["orderStatus"]) : undefined
   );
 };
+// Get Store Manager's Orders
+export const getManagerOrdersService = async (
+  managerId: string
+) => {
+  if (!managerId) {
+    throw new Error("Manager ID is required");
+  }
 
-// Update Order Status (Admin)
+  const store = await getStoreByManagerModel(managerId);
+
+  if (!store || !store._id) {
+    throw new Error("No store is assigned to this manager");
+  }
+
+  if (!store.isActive) {
+    throw new Error("Your store is currently inactive");
+  }
+
+  return getManagerOrdersModel(store._id);
+};
+
+// Update Store Manager's Order Status
+export const updateManagerOrderStatusService = async (
+  managerId: string,
+  orderId: string,
+  newStatus: string
+) => {
+  if (!managerId) {
+    throw new Error("Manager ID is required");
+  }
+
+  if (!ObjectId.isValid(orderId)) {
+    throw new Error("Invalid order ID");
+  }
+
+  const store = await getStoreByManagerModel(managerId);
+
+  if (!store || !store._id) {
+    throw new Error("No store is assigned to this manager");
+  }
+
+  if (!store.isActive) {
+    throw new Error("Your store is currently inactive");
+  }
+
+  const orderObjectId = new ObjectId(orderId);
+
+  // Find the order inside this manager's own store.
+  const orders = await getManagerOrdersModel(store._id);
+
+  const order = orders.find(
+    (item) => item._id?.toString() === orderId
+  );
+
+  if (!order) {
+    throw new Error("Order not found in your store");
+  }
+
+  const transitions: Record<string, OrderStatus> = {
+    pending: "confirmed",
+    confirmed: "processing",
+    processing: "shipped",
+    shipped: "out_for_delivery",
+    out_for_delivery: "delivered",
+  };
+
+  const expectedNextStatus = transitions[order.orderStatus];
+
+  if (!expectedNextStatus || newStatus !== expectedNextStatus) {
+    throw new Error(
+      `Invalid status transition. Next allowed status: ${
+        expectedNextStatus || "No further update allowed"
+      }`
+    );
+  }
+
+  const result = await updateManagerOrderStatusModel(
+    orderObjectId,
+    store._id,
+    order.orderStatus,
+    expectedNextStatus
+  );
+
+  if (result.modifiedCount !== 1) {
+    throw new Error(
+      "Order status update failed. Please refresh and try again."
+    );
+  }
+
+  return result;
+};
+
 export const updateOrderStatusService = async (
   orderId: string,
   status: string
@@ -599,7 +695,7 @@ export const updateOrderStatusService = async (
     throw new Error("Invalid order ID");
   }
 
-  const validStatuses: Order["orderStatus"][] = [
+  const allowedStatuses: OrderStatus[] = [
     "pending",
     "confirmed",
     "processing",
@@ -609,19 +705,24 @@ export const updateOrderStatusService = async (
     "cancelled",
   ];
 
-  if (!validStatuses.includes(status as Order["orderStatus"])) {
+  if (!allowedStatuses.includes(status as OrderStatus)) {
     throw new Error("Invalid order status");
+  }
+
+  // এখানে বসবে
+  if (status === "cancelled") {
+    throw new Error(
+      "Use the dedicated cancellation endpoint to cancel an order."
+    );
   }
 
   const result = await updateOrderStatusModel(
     new ObjectId(orderId),
-    status as Order["orderStatus"]
+    status as OrderStatus
   );
 
   if (result.matchedCount === 0) {
-    throw new Error(
-      "Order not found or Stripe payment is not completed"
-    );
+    throw new Error("Order not found or Stripe payment is not completed");
   }
 
   return result;
@@ -662,4 +763,166 @@ export const getAllPaymentsService = async (
     status ? (status as PaymentStatus) : undefined,
     method ? (method as PaymentMethod) : undefined
   );
+};
+// Cancel Order with Stripe Refund and Stock Restoration (Admin)
+export const cancelOrderService = async (
+  orderId: string,
+  reason?: string
+) => {
+  if (!ObjectId.isValid(orderId)) {
+    throw new Error("Invalid order ID");
+  }
+
+  const orderObjectId = new ObjectId(orderId);
+
+  // Get order
+  const order = await getOrderByIdModel(orderObjectId);
+
+  if (!order) {
+    throw new Error("Order not found");
+  }
+
+  if (order.orderStatus === "cancelled") {
+    throw new Error("This order has already been cancelled");
+  }
+
+  if (order.orderStatus === "delivered") {
+    throw new Error("Delivered orders cannot be cancelled");
+  }
+
+  let paymentStatus: PaymentStatus = order.paymentStatus;
+  let refundId: string | undefined;
+  let refundAmount: number | undefined;
+
+  // Stripe Paid Order: Create a partial refund
+  if (
+    order.paymentMethod === "stripe" &&
+    order.paymentStatus === "paid"
+  ) {
+    if (!order.paymentIntentId) {
+      throw new Error(
+        "Stripe Payment Intent ID is missing. Cannot process refund."
+      );
+    }
+
+    refundAmount = Math.round(order.totalAmount * 100);
+
+    if (refundAmount <= 0) {
+      throw new Error("Invalid refund amount");
+    }
+
+    const refund = await stripe.refunds.create(
+      {
+        payment_intent: order.paymentIntentId,
+        amount: refundAmount,
+        reason: "requested_by_customer",
+        metadata: {
+          orderId: order._id!.toString(),
+          orderNumber: order.orderNumber,
+          cancellationReason:
+            reason || "Cancelled by admin",
+        },
+      },
+      {
+        idempotencyKey: `greenbasket-order-refund-${order._id!.toString()}`,
+      }
+    );
+
+    if (
+      refund.status !== "succeeded" &&
+      refund.status !== "pending"
+    ) {
+      throw new Error(
+        `Stripe refund was not successful. Status: ${refund.status}`
+      );
+    }
+
+    // Do not cancel the order until the refund is actually successful.
+    if (refund.status !== "succeeded") {
+      throw new Error(
+        "Stripe refund is pending. Please verify the refund before cancelling this order."
+      );
+    }
+
+    refundId = refund.id;
+    paymentStatus = "refunded";
+  } else if (
+    order.paymentMethod === "cod" &&
+    order.paymentStatus === "pending"
+  ) {
+    // COD: No refund required
+    paymentStatus = "pending";
+  } else {
+    throw new Error(
+      "This order cannot be cancelled with its current payment status."
+    );
+  }
+
+  // Update order and restore stock in one MongoDB transaction
+  const session = getMongoSession();
+
+  try {
+    session.startTransaction();
+
+    const cancelResult = await cancelOrderModel(
+      orderObjectId,
+      {
+        paymentStatus,
+        ...(refundId ? { refundId } : {}),
+        ...(refundAmount !== undefined
+          ? { refundAmount: refundAmount / 100 }
+          : {}),
+        cancellationReason:
+          reason?.trim() || "Cancelled by admin",
+      },
+      session
+    );
+
+    if (cancelResult.modifiedCount !== 1) {
+      throw new Error(
+        "Order cancellation failed. It may have already been cancelled."
+      );
+    }
+
+    // Restore every product quantity
+    for (const item of order.items) {
+      const stockResult = await restoreProductStockModel(
+        item.productId,
+        item.quantity,
+        session
+      );
+
+      if (stockResult.matchedCount !== 1) {
+        throw new Error(
+          `Could not restore stock for ${item.productName}`
+        );
+      }
+    }
+
+    await session.commitTransaction();
+
+    return {
+      success: true,
+      message:
+        paymentStatus === "refunded"
+          ? "Order cancelled and Stripe refund completed successfully."
+          : "COD order cancelled and stock restored successfully.",
+      orderId: order._id!.toString(),
+      orderNumber: order.orderNumber,
+      orderStatus: "cancelled",
+      paymentStatus,
+      refundId: refundId || null,
+      refundAmount: refundAmount
+        ? refundAmount / 100
+        : 0,
+    };
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 };

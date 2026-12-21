@@ -101,3 +101,20 @@ export const activateStoreModel = async (storeId: ObjectId) => {
       }
     );
 };
+// Update own store by manager
+export const updateStoreByManagerModel = async (
+  managerId: string,
+  updateData: Partial<Store>
+) => {
+  const db = getDB();
+
+  return db.collection<Store>(COLLECTION).updateOne(
+    { managerId },
+    {
+      $set: {
+        ...updateData,
+        updatedAt: new Date(),
+      },
+    }
+  );
+};

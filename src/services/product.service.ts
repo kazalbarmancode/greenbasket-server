@@ -12,6 +12,7 @@ import {
   updateProductModel,
   getProductByStoreModel,
   getProductsByStoreModel,
+  updateManagerProductModel,
 } from "../models/product.model.js";
 
 import {
@@ -284,4 +285,53 @@ export const updateManagerProductService = async (
   const { storeId: _storeId, ...safeInput } = input;
 
   return updateProductService(productId, safeInput);
+};
+// Update Stock By Store Manager
+export const updateManagerProductStockService = async (
+  managerId: string,
+  productId: string,
+  stock: number,
+) => {
+  const store = await validateManagerStore(managerId);
+
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const result = await updateManagerProductModel(
+    new ObjectId(productId),
+    store._id!,
+    { stock },
+  );
+
+  if (!result) {
+    throw new Error("Product not found in your store.");
+  }
+
+  return result;
+};
+
+// Activate / Deactivate Product By Store Manager
+export const updateManagerProductStatusService = async (
+  managerId: string,
+  productId: string,
+  isActive: boolean,
+) => {
+  const store = await validateManagerStore(managerId);
+
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const result = await updateManagerProductModel(
+    new ObjectId(productId),
+    store._id!,
+    { isActive },
+  );
+
+  if (!result) {
+    throw new Error("Product not found in your store.");
+  }
+
+  return result;
 };

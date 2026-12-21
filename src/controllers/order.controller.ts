@@ -9,6 +9,8 @@ import {
   updateOrderStatusService,
   getAllOrdersService,
   getAllPaymentsService,
+  updateManagerOrderStatusService,
+  getManagerOrdersService,
 } from "../services/order.service.js";
 
 // Get Logged-in Customer's Orders
@@ -287,6 +289,78 @@ export const getAllPayments: RequestHandler = async (
         error instanceof Error
           ? error.message
           : "Failed to fetch payments",
+    });
+  }
+};
+// Store Manager: Get Own Store Orders
+export const getManagerOrders: RequestHandler = async (
+  _req,
+  res
+) => {
+  try {
+    const managerId = res.locals.user.id;
+
+    const orders = await getManagerOrdersService(managerId);
+
+    res.status(200).json({
+      success: true,
+      message: "Store orders fetched successfully",
+      data: orders,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch store orders",
+    });
+  }
+};
+
+// Store Manager: Update Own Store Order Status
+export const updateManagerOrderStatus: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const managerId = res.locals.user.id;
+    const orderId = req.params.orderId;
+    const { orderStatus } = req.body;
+
+    if (typeof orderId !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Invalid order ID",
+      });
+      return;
+    }
+
+    if (typeof orderStatus !== "string") {
+      res.status(400).json({
+        success: false,
+        message: "Order status is required",
+      });
+      return;
+    }
+
+    await updateManagerOrderStatusService(
+      managerId,
+      orderId,
+      orderStatus
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Order status updated successfully",
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to update order status",
     });
   }
 };

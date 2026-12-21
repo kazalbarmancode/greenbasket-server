@@ -13,6 +13,8 @@ import {
   getManagerProducts,
   createManagerProduct,
   updateManagerProduct,
+  updateManagerProductStock,
+  updateManagerProductStatus,
 } from "../controllers/product.controller.js";
 
 import { requireAuth } from "../middlewares/auth.middleware.js";
@@ -70,6 +72,19 @@ router.patch(
   requireAuth,
   requireRole("store_manager"),
   updateManagerProduct
+);
+router.patch(
+  "/manager/:id/stock",
+  requireAuth,
+  requireRole("store_manager"),
+  updateManagerProductStock,
+);
+
+router.patch(
+  "/manager/:id/status",
+  requireAuth,
+  requireRole("store_manager"),
+  updateManagerProductStatus,
 );
 
 // Product Details

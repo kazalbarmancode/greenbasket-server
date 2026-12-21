@@ -49,7 +49,14 @@ export interface Order {
 
   stripeSessionId?: string;
   paymentIntentId?: string;
+  paidAt?: Date;
 
+  refundId?: string;
+  refundedAt?: Date;
+  refundAmount?: number;
+
+  cancelledAt?: Date;
+  cancellationReason?: string;
   orderStatus: OrderStatus;
 
   shippingAddress: {
@@ -342,4 +349,111 @@ export const getAllPaymentsModel = async (
     .find(filter)
     .sort({ createdAt: -1 })
     .toArray();
+};
+// Get Single Order (Admin)
+export const getOrderByIdModel = async (
+  orderId: ObjectId
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION).findOne({
+    _id: orderId,
+  });
+};
+
+// Cancel Order and Update Payment (Admin)
+export const cancelOrderModel = async (
+  orderId: ObjectId,
+  options: {
+    paymentStatus: PaymentStatus;
+    refundId?: string;
+    refundAmount?: number;
+    cancellationReason?: string;
+  },
+  session: ClientSession
+) => {
+  const db = getDB();
+
+  const now = new Date();
+
+  const update: Record<string, unknown> = {
+    orderStatus: "cancelled",
+    cancelledAt: now,
+    cancellationReason:
+      options.cancellationReason || "Cancelled by admin",
+    updatedAt: now,
+  };
+
+  if (options.paymentStatus === "refunded") {
+    update.paymentStatus = "refunded";
+    update.refundId = options.refundId;
+    update.refundAmount = options.refundAmount;
+    update.refundedAt = now;
+  }
+
+  return db.collection<Order>(COLLECTION).updateOne(
+    {
+      _id: orderId,
+      orderStatus: { $ne: "cancelled" },
+      $or: [
+        {
+          paymentMethod: "cod",
+          paymentStatus: "pending",
+        },
+        {
+          paymentMethod: "stripe",
+          paymentStatus: "paid",
+        },
+      ],
+    },
+    {
+      $set: update,
+    },
+    { session }
+  );
+};
+// Get Store Manager's Orders
+export const getManagerOrdersModel = async (
+  storeId: ObjectId
+) => {
+  const db = getDB();
+
+  return db
+    .collection<Order>(COLLECTION)
+    .find({ storeId })
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+// Update Order Status (Store Manager)
+export const updateManagerOrderStatusModel = async (
+  orderId: ObjectId,
+  storeId: ObjectId,
+  currentStatus: OrderStatus,
+  newStatus: OrderStatus
+) => {
+  const db = getDB();
+
+  return db.collection<Order>(COLLECTION).updateOne(
+    {
+      _id: orderId,
+      storeId,
+      orderStatus: currentStatus,
+
+      // Do not allow updates for unpaid Stripe orders.
+      $or: [
+        { paymentMethod: "cod" },
+        {
+          paymentMethod: "stripe",
+          paymentStatus: "paid",
+        },
+      ],
+    },
+    {
+      $set: {
+        orderStatus: newStatus,
+        updatedAt: new Date(),
+      },
+    }
+  );
 };

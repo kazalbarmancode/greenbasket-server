@@ -432,18 +432,100 @@ export const getProductsByStoreModel = async (
 ) => {
   const db = getDB();
 
-  const filter: Record<string, unknown> = {
+  const match: Record<string, unknown> = {
     storeId,
   };
 
   if (!includeInactive) {
-    filter.isActive = true;
+    match.isActive = true;
   }
 
   return db
     .collection<Product>(COLLECTION)
-    .find(filter)
-    .sort({ createdAt: -1 })
+    .aggregate([
+      // Filter products belonging to manager's store
+      {
+        $match: match,
+      },
+
+      // Join categories collection
+      {
+        $lookup: {
+          from: "categories",
+          localField: "categoryId",
+          foreignField: "_id",
+          as: "category",
+        },
+      },
+
+      // Join stores collection
+      {
+        $lookup: {
+          from: "stores",
+          localField: "storeId",
+          foreignField: "_id",
+          as: "store",
+        },
+      },
+
+      // Convert category array into object
+      {
+        $unwind: {
+          path: "$category",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+
+      // Convert store array into object
+      {
+        $unwind: {
+          path: "$store",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+
+      // Latest products first
+      {
+        $sort: {
+          createdAt: -1,
+        },
+      },
+
+      // Return product information with category and store names
+      {
+        $project: {
+          _id: 1,
+          name: 1,
+          slug: 1,
+          description: 1,
+          image: 1,
+
+          categoryId: 1,
+          storeId: 1,
+
+          categoryName: {
+            $ifNull: ["$category.name", "Uncategorized"],
+          },
+
+          storeName: "$store.name",
+
+          price: 1,
+          discountPrice: 1,
+          unit: 1,
+          stock: 1,
+
+          isActive: 1,
+          isFeatured: 1,
+
+          createdAt: 1,
+          updatedAt: 1,
+
+          availability: {
+            $gt: ["$stock", 0],
+          },
+        },
+      },
+    ])
     .toArray();
 };
 
@@ -530,4 +612,34 @@ export const restoreProductStockModel = async (
       ...(session ? { session } : {}),
     }
   );
+};
+// Update Manager Product (Only Own Store)
+export const updateManagerProductModel = async (
+  productId: ObjectId,
+  storeId: ObjectId,
+  updateData: Partial<Product>,
+) => {
+  const db = getDB();
+
+  const result = await db.collection<Product>(COLLECTION).updateOne(
+    {
+      _id: productId,
+      storeId,
+    },
+    {
+      $set: {
+        ...updateData,
+        updatedAt: new Date(),
+      },
+    },
+  );
+
+  if (result.matchedCount === 0) {
+    return null;
+  }
+
+  return db.collection<Product>(COLLECTION).findOne({
+    _id: productId,
+    storeId,
+  });
 };

@@ -10,6 +10,7 @@ import {
   updateStoreModel,
   deactivateStoreModel,
   activateStoreModel,
+  updateStoreByManagerModel,
 } from "../models/store.model.js";
 
 import { getDB } from "../config/database.js";
@@ -47,14 +48,21 @@ export const getStoreByIdService = async (storeId: string) => {
 
   return store;
 };
-
 // Get store by manager
-export const getStoreByManagerService = async (managerId: string) => {
-  if (!managerId.trim()) {
+export const getStoreByManagerService = async (
+  managerId: string
+) => {
+  if (!managerId?.trim()) {
     throw new Error("Invalid manager ID.");
   }
 
-  return getStoreByManagerModel(managerId);
+  const store = await getStoreByManagerModel(managerId);
+
+  if (!store) {
+    throw new Error("No store assigned to this manager.");
+  }
+
+  return store;
 };
 
 // Create store
@@ -277,4 +285,106 @@ export const activateStoreService = async (storeId: string) => {
     success: true,
     message: "Store activated successfully.",
   };
+};
+// Update own store (Store Manager)
+export const updateMyStoreService = async (
+  managerId: string,
+  input: UpdateStoreInput
+) => {
+  if (!managerId?.trim()) {
+    throw new Error("Invalid manager ID.");
+  }
+
+  const existingStore = await getStoreByManagerModel(managerId);
+
+  if (!existingStore) {
+    throw new Error("No store assigned to this manager.");
+  }
+
+  const validatedData = updateStoreSchema.parse(input);
+
+  // Check duplicate slug
+  if (
+    validatedData.slug &&
+    validatedData.slug !== existingStore.slug
+  ) {
+    const duplicate = await getDB()
+      .collection<Store>("stores")
+      .findOne({
+        slug: validatedData.slug,
+        _id: { $ne: existingStore._id },
+      });
+
+    if (duplicate) {
+      throw new Error("A store with this slug already exists.");
+    }
+  }
+
+  // Prepare address safely
+  const updatedAddress = validatedData.address
+    ? {
+        street:
+          validatedData.address.street ??
+          existingStore.address.street,
+
+        city:
+          validatedData.address.city ??
+          existingStore.address.city,
+
+        country:
+          validatedData.address.country ??
+          existingStore.address.country,
+
+        ...(validatedData.address.postalCode !== undefined
+          ? { postalCode: validatedData.address.postalCode }
+          : existingStore.address.postalCode !== undefined
+            ? { postalCode: existingStore.address.postalCode }
+            : {}),
+      }
+    : undefined;
+
+  // Explicit whitelist: managerId and isActive are not editable
+  const updateData: Partial<Store> = {
+    ...(validatedData.name !== undefined && {
+      name: validatedData.name,
+    }),
+
+    ...(validatedData.slug !== undefined && {
+      slug: validatedData.slug,
+    }),
+
+    ...(validatedData.description !== undefined && {
+      description: validatedData.description,
+    }),
+
+    ...(validatedData.logo !== undefined && {
+      logo: validatedData.logo,
+    }),
+
+    ...(validatedData.banner !== undefined && {
+      banner: validatedData.banner,
+    }),
+
+    ...(updatedAddress !== undefined && {
+      address: updatedAddress,
+    }),
+
+    ...(validatedData.phone !== undefined && {
+      phone: validatedData.phone,
+    }),
+
+    ...(validatedData.email !== undefined && {
+      email: validatedData.email,
+    }),
+  };
+
+  await updateStoreByManagerModel(managerId, updateData);
+
+  const updatedStore = await getStoreByManagerModel(managerId);
+
+  if (!updatedStore) {
+    throw new Error("Store not found.");
+  }
+
+  return updatedStore;
 };
