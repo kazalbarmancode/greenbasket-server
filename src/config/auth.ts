@@ -4,6 +4,11 @@ import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { getDB } from "./database.js";
 
 const createBetterAuth = () => {
+  console.log("Google OAuth Config:", {
+    clientIdLoaded: Boolean(process.env.GOOGLE_CLIENT_ID),
+    clientSecretLoaded: Boolean(process.env.GOOGLE_CLIENT_SECRET),
+  });
+
   return betterAuth({
     database: mongodbAdapter(getDB()),
 
@@ -17,6 +22,23 @@ const createBetterAuth = () => {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+    },
+
+    // Account Linking
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+      },
+    },
+
+    // Google Login
+    socialProviders: {
+      google: {
+        clientId: process.env.GOOGLE_CLIENT_ID as string,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
+        prompt: "select_account",
+      },
     },
 
     user: {

@@ -1,4 +1,3 @@
-
 import { ObjectId } from "mongodb";
 
 import {
@@ -11,14 +10,12 @@ import {
 
 import { getDB } from "../config/database.js";
 
-// Get Customer Cart
 export const getMyCartService = async (customerId: string) => {
   if (!ObjectId.isValid(customerId)) {
     throw new Error("Invalid customer ID");
   }
 
   const customerObjectId = new ObjectId(customerId);
-
   const cart = await getCustomerCartModel(customerObjectId);
 
   if (!cart || cart.items.length === 0) {
@@ -33,14 +30,12 @@ export const getMyCartService = async (customerId: string) => {
   }
 
   const db = getDB();
-
   const productIds = cart.items.map((item) => item.productId);
 
   const products = await db
     .collection("products")
     .find({
       _id: { $in: productIds },
-      isActive: true,
     })
     .toArray();
 
@@ -48,53 +43,60 @@ export const getMyCartService = async (customerId: string) => {
   let totalDiscount = 0;
   let totalAmount = 0;
 
-  const items = cart.items.map((cartItem) => {
-    const product = products.find(
-      (item) => item._id.toString() === cartItem.productId.toString()
-    );
+  const items = cart.items
+    .map((cartItem) => {
+      const product = products.find(
+        (item) =>
+          item._id.toString() === cartItem.productId.toString()
+      );
 
-    if (!product) {
-      return null;
-    }
+      if (!product) return null;
 
-    const price = Number(product.price) || 0;
-    const discountPrice =
-      product.discountPrice != null
-        ? Number(product.discountPrice)
-        : price;
+      const price = Number(product.price) || 0;
 
-    const quantity = cartItem.quantity;
+      const discountPrice =
+        product.discountPrice != null &&
+        Number(product.discountPrice) < price
+          ? Number(product.discountPrice)
+          : price;
 
-    const itemSubtotal = price * quantity;
-    const itemTotal = discountPrice * quantity;
-    const itemDiscount = itemSubtotal - itemTotal;
+      const quantity = cartItem.quantity;
 
-    subtotal += itemSubtotal;
-    totalDiscount += itemDiscount;
-    totalAmount += itemTotal;
+      const itemSubtotal = price * quantity;
+      const itemTotal = discountPrice * quantity;
+      const itemDiscount = itemSubtotal - itemTotal;
 
-    return {
-      productId: product._id,
-      name: product.name,
-      slug: product.slug,
-      image: product.image,
-      unit: product.unit,
-      price,
-      discountPrice,
-      stock: product.stock,
-      quantity,
-      itemSubtotal,
-      itemDiscount,
-      itemTotal,
-      availability: product.stock > 0,
-    };
-  }).filter(Boolean);
+      const isAvailable =
+        product.isActive === true &&
+        Number(product.stock) > 0;
+
+      subtotal += itemSubtotal;
+      totalDiscount += itemDiscount;
+      totalAmount += itemTotal;
+
+      return {
+        productId: product._id.toString(),
+        name: product.name,
+        slug: product.slug,
+        image: product.image,
+        unit: product.unit,
+        price,
+        discountPrice,
+        stock: Number(product.stock) || 0,
+        quantity,
+        itemSubtotal,
+        itemDiscount,
+        itemTotal,
+        availability: isAvailable,
+      };
+    })
+    .filter((item) => item !== null);
 
   return {
     _id: cart._id,
     items,
     totalItems: items.reduce(
-      (total, item) => total + (item?.quantity ?? 0),
+      (total, item) => total + item.quantity,
       0
     ),
     subtotal,
@@ -107,7 +109,7 @@ export const getMyCartService = async (customerId: string) => {
 export const addToCartService = async (
   customerId: string,
   productId: string,
-  quantity: number
+  quantity: number,
 ) => {
   if (!ObjectId.isValid(customerId)) {
     throw new Error("Invalid customer ID");
@@ -142,28 +144,20 @@ export const addToCartService = async (
   const existingCart = await getCustomerCartModel(customerObjectId);
 
   const existingItem = existingCart?.items.find(
-    (item) => item.productId.toString() === productId
+    (item) => item.productId.toString() === productId,
   );
 
   const newQuantity = (existingItem?.quantity ?? 0) + quantity;
 
   if (newQuantity > product.stock) {
-    throw new Error(
-      `Only ${product.stock} items are available in stock`
-    );
+    throw new Error(`Only ${product.stock} items are available in stock`);
   }
 
-  return addProductToCartModel(
-    customerObjectId,
-    productObjectId,
-    quantity
-  );
+  return addProductToCartModel(customerObjectId, productObjectId, quantity);
 };
-
-// Remove Product From Cart
 export const removeFromCartService = async (
   customerId: string,
-  productId: string
+  productId: string,
 ) => {
   if (!ObjectId.isValid(customerId)) {
     throw new Error("Invalid customer ID");
@@ -175,10 +169,9 @@ export const removeFromCartService = async (
 
   return removeProductFromCartModel(
     new ObjectId(customerId),
-    new ObjectId(productId)
+    new ObjectId(productId),
   );
 };
-
 // Get Cart Item Count
 export const getCartCountService = async (customerId: string) => {
   if (!ObjectId.isValid(customerId)) {
@@ -191,7 +184,7 @@ export const getCartCountService = async (customerId: string) => {
 export const updateCartItemQuantityService = async (
   customerId: string,
   productId: string,
-  quantity: number
+  quantity: number,
 ) => {
   if (!ObjectId.isValid(customerId)) {
     throw new Error("Invalid customer ID");
@@ -217,20 +210,18 @@ export const updateCartItemQuantityService = async (
   }
 
   if (quantity > product.stock) {
-    throw new Error(
-      `Only ${product.stock} items are available in stock`
-    );
+    throw new Error(`Only ${product.stock} items are available in stock`);
   }
 
   const result = await updateCartItemQuantityModel(
     new ObjectId(customerId),
     new ObjectId(productId),
-    quantity
+    quantity,
   );
 
   if (result.matchedCount === 0) {
     throw new Error("Product not found in your cart");
   }
 
-  return getCustomerCartModel(new ObjectId(customerId));
+return getMyCartService(customerId);
 };

@@ -104,15 +104,17 @@ export const addProductToCartModel = async (
   return getCustomerCartModel(customerId);
 };
 
-// Remove Product From Cart
 export const removeProductFromCartModel = async (
   customerId: ObjectId,
   productId: ObjectId
 ) => {
   const db = getDB();
 
-  return db.collection<Cart>(COLLECTION).updateOne(
-    { customerId },
+  const result = await db.collection<Cart>(COLLECTION).updateOne(
+    {
+      customerId,
+      "items.productId": productId,
+    },
     {
       $pull: {
         items: { productId },
@@ -122,6 +124,16 @@ export const removeProductFromCartModel = async (
       },
     }
   );
+
+  if (result.matchedCount === 0) {
+    throw new Error("Product not found in your cart");
+  }
+
+  if (result.modifiedCount === 0) {
+    throw new Error("Product could not be removed from your cart");
+  }
+
+  return result;
 };
 
 // Count Cart Items
