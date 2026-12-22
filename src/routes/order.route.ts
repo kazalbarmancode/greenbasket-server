@@ -16,6 +16,7 @@ import {
   updateManagerOrderStatus,
   getManagerOrders,
   getManagerSales,
+  verifyStripePayment,
 } from "../controllers/order.controller.js";
 
 const router = Router();
@@ -29,7 +30,11 @@ router.post(
   requireRole("customer"),
   createOrder
 );
-
+router.post(
+  "/verify-payment",
+  requireRole("customer"),
+  verifyStripePayment
+);
 router.get(
   "/my-orders",
   requireRole("customer"),

@@ -25,6 +25,8 @@ import {
 cancelOrderModel,
 updateManagerOrderStatusModel,
 getManagerOrdersModel,
+getOrdersByStripeSessionModel,
+updateOrderPaymentModel,
 } from "../models/order.model.js";
 
 import {
@@ -1027,5 +1029,150 @@ export const getManagerSalesService = async (
     },
     dailySales,
     recentOrders: orders.slice(0, 5),
+  };
+};
+
+// Verify Stripe Payment
+export const verifyStripePaymentService = async (
+  customerId: string,
+  stripeSessionId: string
+) => {
+  if (!ObjectId.isValid(customerId)) {
+    throw new Error("Invalid customer ID");
+  }
+
+  if (
+    !stripeSessionId ||
+    typeof stripeSessionId !== "string"
+  ) {
+    throw new Error("Invalid Stripe session ID");
+  }
+
+  // Retrieve session directly from Stripe
+  const checkoutSession =
+    await stripe.checkout.sessions.retrieve(stripeSessionId);
+
+  if (checkoutSession.mode !== "payment") {
+    throw new Error("Invalid Stripe checkout session");
+  }
+
+  // Verify customer ownership from Stripe metadata
+  const metadata = checkoutSession.metadata;
+
+  if (
+    !metadata ||
+    metadata.customerId !== customerId ||
+    !metadata.orderIds
+  ) {
+    throw new Error("Payment session ownership verification failed");
+  }
+
+  const metadataOrderIds = metadata.orderIds
+    .split(",")
+    .filter(Boolean);
+
+  if (
+    metadataOrderIds.length === 0 ||
+    metadataOrderIds.some((id) => !ObjectId.isValid(id)) ||
+    new Set(metadataOrderIds).size !== metadataOrderIds.length
+  ) {
+    throw new Error("Invalid order information in Stripe session");
+  }
+
+  // Get orders linked to this Stripe session
+  const orders = await getOrdersByStripeSessionModel(
+    stripeSessionId
+  );
+
+  if (orders.length !== metadataOrderIds.length) {
+    throw new Error("Stripe orders could not be verified");
+  }
+
+  const databaseOrderIds = orders
+    .map((order) => order._id!.toString())
+    .sort();
+
+  const expectedOrderIds = [...metadataOrderIds].sort();
+
+  if (
+    databaseOrderIds.some(
+      (id, index) => id !== expectedOrderIds[index]
+    )
+  ) {
+    throw new Error("Stripe order information does not match");
+  }
+
+  // Verify every order belongs to the logged-in customer
+  const ownsAllOrders = orders.every(
+    (order) =>
+      order.customerId.toString() === customerId &&
+      order.stripeSessionId === stripeSessionId &&
+      order.paymentMethod === "stripe"
+  );
+
+  if (!ownsAllOrders) {
+    throw new Error("You are not authorized to verify this payment");
+  }
+
+  // Payment is not completed yet
+  if (checkoutSession.payment_status !== "paid") {
+    return {
+      paymentStatus: "pending" as const,
+      message: "Payment has not been completed yet",
+    };
+  }
+
+  // Do not change failed or refunded orders back to paid
+  if (
+    orders.some(
+      (order) =>
+        order.paymentStatus === "failed" ||
+        order.paymentStatus === "refunded"
+    )
+  ) {
+    throw new Error("This payment cannot be marked as paid");
+  }
+
+  // Webhook may already have updated the orders.
+  const alreadyPaid = orders.every(
+    (order) => order.paymentStatus === "paid"
+  );
+
+  if (!alreadyPaid) {
+    const paymentIntentId =
+      typeof checkoutSession.payment_intent === "string"
+        ? checkoutSession.payment_intent
+        : checkoutSession.payment_intent?.id;
+
+    // Update only pending orders.
+    // If webhook runs simultaneously, this remains safe.
+    await updateOrderPaymentModel(
+      stripeSessionId,
+      "paid",
+      paymentIntentId
+    );
+  }
+
+  // Confirm final database state
+  const updatedOrders = await getOrdersByStripeSessionModel(
+    stripeSessionId
+  );
+
+  const allPaid = updatedOrders.every(
+    (order) =>
+      order.customerId.toString() === customerId &&
+      order.paymentStatus === "paid"
+  );
+
+  if (!allPaid) {
+    throw new Error(
+      "Payment was received but order confirmation is pending"
+    );
+  }
+
+  return {
+    paymentStatus: "paid" as const,
+    message: "Payment verified successfully",
+    orders: updatedOrders,
   };
 };

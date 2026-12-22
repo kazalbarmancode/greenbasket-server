@@ -12,6 +12,7 @@ import {
   updateManagerOrderStatusService,
   getManagerOrdersService,
   getManagerSalesService,
+  verifyStripePaymentService,
 } from "../services/order.service.js";
 
 // Get Logged-in Customer's Orders
@@ -387,6 +388,56 @@ export const getManagerSales: RequestHandler = async (
         error instanceof Error
           ? error.message
           : "Failed to fetch sales report",
+    });
+  }
+};
+// Verify Stripe Payment
+export const verifyStripePayment: RequestHandler = async (
+  req,
+  res
+) => {
+  try {
+    const customerId = res.locals.user?.id;
+    const { sessionId } = req.body;
+
+    if (!customerId) {
+      res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+      return;
+    }
+
+    if (
+      typeof sessionId !== "string" ||
+      !sessionId.trim()
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Stripe session ID is required",
+      });
+      return;
+    }
+
+    const result = await verifyStripePaymentService(
+      customerId,
+      sessionId.trim()
+    );
+
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Verify Stripe payment error:", error);
+
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Payment verification failed",
     });
   }
 };

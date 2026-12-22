@@ -643,3 +643,98 @@ export const updateManagerProductModel = async (
     storeId,
   });
 };
+
+// Get Available Product Catalogue For AI Assistant
+export const getAvailableProductsForAIModel = async (
+  search?: string,
+) => {
+  const db = getDB();
+
+  const pipeline: any[] = [
+    {
+      $match: {
+        isActive: true,
+        stock: { $gt: 0 },
+      },
+    },
+    {
+      $lookup: {
+        from: "stores",
+        localField: "storeId",
+        foreignField: "_id",
+        as: "store",
+      },
+    },
+    {
+      $unwind: "$store",
+    },
+    {
+      $match: {
+        "store.isActive": true,
+      },
+    },
+    {
+      $lookup: {
+        from: "categories",
+        localField: "categoryId",
+        foreignField: "_id",
+        as: "category",
+      },
+    },
+    {
+      $unwind: {
+        path: "$category",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+  ];
+
+  // Optional product search
+  if (search?.trim()) {
+    const safeSearch = search
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    pipeline.push({
+      $match: {
+        $or: [
+          { name: { $regex: safeSearch, $options: "i" } },
+          { description: { $regex: safeSearch, $options: "i" } },
+          { "category.name": { $regex: safeSearch, $options: "i" } },
+        ],
+      },
+    });
+  }
+
+  pipeline.push(
+    {
+      $sort: {
+        createdAt: -1,
+      },
+    },
+    {
+      $limit: 50,
+    },
+    {
+      $project: {
+        _id: { $toString: "$_id" },
+        name: 1,
+        description: 1,
+        image: 1,
+        price: 1,
+        discountPrice: 1,
+        unit: 1,
+        stock: 1,
+        categoryName: {
+          $ifNull: ["$category.name", "Uncategorized"],
+        },
+        storeName: "$store.name",
+      },
+    },
+  );
+
+  return db
+    .collection(COLLECTION)
+    .aggregate(pipeline)
+    .toArray();
+};
