@@ -4,12 +4,17 @@ import { getDB } from "../config/database.js";
 import type { Store } from "../types/store.js";
 
 const COLLECTION = "stores";
-
 // Create Store
-export const createStoreModel = async (store: Store) => {
+export const createStoreModel = async (
+  store: Store,
+  session?: ClientSession
+) => {
   const db = getDB();
 
-  return db.collection<Store>(COLLECTION).insertOne(store);
+  return db.collection<Store>(COLLECTION).insertOne(
+    store,
+    session ? { session } : {}
+  );
 };
 
 // Get All Stores

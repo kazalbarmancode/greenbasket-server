@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import express from "express";
 
@@ -18,6 +17,7 @@ import orderRoutes from "./routes/order.route.js";
 import wishlistRoutes from "./routes/wishlist.route.js";
 import { checkStripeAccount } from "./config/stripe.js";
 import tokenRoutes from "./routes/token.routes.js";
+import storeManagerApplicationRoutes from "./routes/store-manager-application.routes.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -39,7 +39,7 @@ const startServer = async () => {
     app.post(
       "/api/orders/stripe/webhook",
       express.raw({ type: "application/json" }),
-      stripeWebhook
+      stripeWebhook,
     );
 
     // Better Auth handler
@@ -58,7 +58,7 @@ const startServer = async () => {
     app.use("/api/stores", storeRoutes);
     app.use("/api/wishlist", wishlistRoutes);
     app.use("/api/token", tokenRoutes);
-
+    app.use("/api/store-manager-applications", storeManagerApplicationRoutes);
     // Health check
     app.get("/health", (_req, res) => {
       res.status(200).json({
