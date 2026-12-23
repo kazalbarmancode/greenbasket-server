@@ -126,11 +126,6 @@ router.patch(
 // Product Details
 // ========================================
 
-// Get product details by slug
-router.get(
-  "/slug/:slug",
-  requireAuth,
-  getProductBySlug
-);
+router.get("/slug/:slug", getProductBySlug);
 
 export default router;
