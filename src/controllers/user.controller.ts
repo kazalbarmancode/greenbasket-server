@@ -38,6 +38,62 @@ export const getAllUsers = async (_req: Request, res: Response) => {
     });
   }
 };
+// ==========================================
+// Get Available Store Managers (Admin only)
+// ==========================================
+export const getAvailableStoreManagers = async (
+  _req: Request,
+  res: Response
+) => {
+  try {
+    const db = getDB();
+
+    // Get all users with store_manager role
+    const managers = await db
+      .collection("user")
+      .find(
+        { role: "store_manager" },
+        {
+          projection: {
+            password: 0,
+          },
+        }
+      )
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    // Get manager IDs already assigned to stores
+    const assignedManagerIds = await db
+      .collection("stores")
+      .distinct("managerId", {
+        managerId: { $ne: null },
+      });
+
+    const assignedManagerIdSet = new Set(
+      assignedManagerIds
+        .filter((id): id is string => typeof id === "string")
+    );
+
+    // Exclude managers who already have a store
+    const availableManagers = managers.filter(
+      (manager) => !assignedManagerIdSet.has(manager._id.toString())
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Available store managers fetched successfully!",
+      total: availableManagers.length,
+      users: availableManagers,
+    });
+  } catch (error) {
+    console.error("Get available store managers error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch available store managers.",
+    });
+  }
+};
 
 // ==========================================
 // Get My Profile

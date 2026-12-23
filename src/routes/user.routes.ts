@@ -6,6 +6,7 @@ import { requireRole } from "../middlewares/role.middleware.js";
 
 import {
   getAllUsers,
+  getAvailableStoreManagers,
   getMyProfile,
   updateMyProfile,
   updateUserRole,
@@ -15,13 +16,29 @@ import {
 
 const router = Router();
 
-// Logged-in user's profile
+// ==========================================
+// Logged-in User's Profile
+// ==========================================
+
+// Get my profile
 router.get("/me", requireAuth, getMyProfile);
 
-// Update own profile
+// Update my profile
 router.patch("/me", requireAuth, updateMyProfile);
 
-// Admin only: Get all users
+// ==========================================
+// Admin Only Routes
+// ==========================================
+
+// Get available Store Managers
+router.get(
+  "/store-managers",
+  requireAuth,
+  requireRole("admin"),
+  getAvailableStoreManagers
+);
+
+// Get all users
 router.get(
   "/",
   requireAuth,
@@ -29,7 +46,7 @@ router.get(
   getAllUsers
 );
 
-// Admin only: Update user role
+// Update user role
 router.patch(
   "/:userId/role",
   requireAuth,
@@ -37,17 +54,20 @@ router.patch(
   updateUserRole
 );
 
-// Admin only: Block or unblock user
+// Block or unblock user
 router.patch(
   "/:userId/block",
   requireAuth,
   requireRole("admin"),
   toggleUserBlock
 );
+
+// Delete user
 router.delete(
   "/:userId",
   requireAuth,
   requireRole("admin"),
   deleteUser
 );
+
 export default router;
