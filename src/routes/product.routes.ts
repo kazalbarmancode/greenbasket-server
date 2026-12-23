@@ -18,15 +18,26 @@ import {
 } from "../controllers/product.controller.js";
 
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { requireJWT } from "../middlewares/jwt.middleware.js";
 import { requireRole } from "../middlewares/role.middleware.js";
 
 const router = Router();
 
+// ========================================
 // Public Routes
+// ========================================
+
+// Get featured products
 router.get("/featured", getFeaturedProducts);
+
+// Get all active products
 router.get("/", getAllProducts);
 
+// ========================================
 // Admin Routes
+// ========================================
+
+// Get all products including inactive
 router.get(
   "/admin/all",
   requireAuth,
@@ -34,10 +45,23 @@ router.get(
   getAllProductsForAdmin
 );
 
-router.post("/", requireAuth, requireRole("admin"), createProduct);
+// Create product
+router.post(
+  "/",
+  requireAuth,
+  requireRole("admin"),
+  createProduct
+);
 
-router.patch("/:id", requireAuth, requireRole("admin"), updateProduct);
+// Update product information
+router.patch(
+  "/:id",
+  requireAuth,
+  requireRole("admin"),
+  updateProduct
+);
 
+// Activate / Deactivate product
 router.patch(
   "/:id/status",
   requireAuth,
@@ -45,6 +69,7 @@ router.patch(
   updateProductStatus
 );
 
+// Enable / Disable featured product
 router.patch(
   "/:id/featured",
   requireAuth,
@@ -52,42 +77,60 @@ router.patch(
   updateProductFeatured
 );
 
+// ========================================
 // Store Manager Routes
+// JWT Authentication Required
+// ========================================
+
+// Get manager's own store products
 router.get(
   "/manager/my-store",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
   getManagerProducts
 );
 
+// Create product in manager's own store
 router.post(
   "/manager",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
   createManagerProduct
 );
 
+// Update manager's own product
 router.patch(
   "/manager/:id",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
   updateManagerProduct
 );
+
+// Update product stock
 router.patch(
   "/manager/:id/stock",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
-  updateManagerProductStock,
+  updateManagerProductStock
 );
 
+// Activate / Deactivate manager's own product
 router.patch(
   "/manager/:id/status",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
-  updateManagerProductStatus,
+  updateManagerProductStatus
 );
 
+// ========================================
 // Product Details
-router.get("/slug/:slug", requireAuth, getProductBySlug);
+// ========================================
+
+// Get product details by slug
+router.get(
+  "/slug/:slug",
+  requireAuth,
+  getProductBySlug
+);
 
 export default router;

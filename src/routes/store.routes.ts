@@ -14,14 +14,26 @@ import {
 } from "../controllers/store.controller.js";
 
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { requireJWT } from "../middlewares/jwt.middleware.js";
 import { requireRole } from "../middlewares/role.middleware.js";
 
 const router = Router();
 
-// Public: Get active stores
+// ========================================
+// Public Routes
+// ========================================
+
+// Get all active stores
 router.get("/", getActiveStoresController);
 
-// Admin: Get all stores
+// Get store by ID
+router.get("/:id", getStoreByIdController);
+
+// ========================================
+// Admin Routes
+// ========================================
+
+// Get all stores including inactive
 router.get(
   "/admin/all",
   requireAuth,
@@ -29,15 +41,7 @@ router.get(
   getAllStoresController
 );
 
-// Store Manager: Get own store
-router.get(
-  "/manager/my-store",
-  requireAuth,
-  requireRole("store_manager"),
-  getStoreByManagerController
-);
-
-// Admin: Create store
+// Create store
 router.post(
   "/",
   requireAuth,
@@ -45,7 +49,7 @@ router.post(
   createStoreController
 );
 
-// Admin: Update store
+// Update store
 router.patch(
   "/:id",
   requireAuth,
@@ -53,35 +57,41 @@ router.patch(
   updateStoreController
 );
 
-// Admin: Deactivate store
+// Deactivate store
 router.patch(
   "/:id/deactivate",
   requireAuth,
   requireRole("admin"),
   deactivateStoreController
 );
+
+// Activate store
 router.patch(
   "/:id/activate",
   requireAuth,
   requireRole("admin"),
   activateStoreController
 );
-// Store Manager: Get own store
+
+// ========================================
+// Store Manager Routes
+// JWT Authentication Required
+// ========================================
+
+// Get manager's own store
 router.get(
   "/manager/my-store",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
   getStoreByManagerController
 );
 
-// Store Manager: Update own store
+// Update manager's own store
 router.patch(
   "/manager/my-store",
-  requireAuth,
+  requireJWT,
   requireRole("store_manager"),
   updateMyStoreController
 );
-// Get store by ID
-router.get("/:id", getStoreByIdController);
 
 export default router;
