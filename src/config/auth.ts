@@ -16,8 +16,10 @@ const createBetterAuth = () => {
     baseURL: process.env.BETTER_AUTH_URL,
 
     trustedOrigins: [
-      process.env.CLIENT_URL || "http://localhost:3000",
-    ],
+      "http://localhost:3000",
+      "https://greenbasket-client-chi.vercel.app",
+      process.env.CLIENT_URL,
+    ].filter((origin): origin is string => Boolean(origin)),
 
     emailAndPassword: {
       enabled: true,
@@ -38,6 +40,15 @@ const createBetterAuth = () => {
         clientId: process.env.GOOGLE_CLIENT_ID as string,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
         prompt: "select_account",
+      },
+    },
+
+    // Cookie Configuration
+    advanced: {
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+        httpOnly: true,
       },
     },
 
